@@ -2,7 +2,7 @@
 
 <img src="docs/logo.png" alt="Rodeai logo: a phone inside a horseshoe" width="96">
 
-### A privacy-first AI agent for Android that makes its own tools. It runs on your phone with zero data egress.
+### A local, privacy-first AI agent for Android that makes its own tools. It runs offline on your phone with zero data egress.
 
 Most phone assistants come with a fixed list of things they can do. If nobody built it in, they can't do it.
 
@@ -15,6 +15,7 @@ The model runs on the phone itself. No cloud, no account, no root.
 [![Download](https://img.shields.io/github/v/release/R-Dilipkumar/offline-android-harness?label=download&color=1E7A4C)](https://github.com/R-Dilipkumar/offline-android-harness/releases/latest)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
+![Runs offline](https://img.shields.io/badge/runs-100%25%20offline-1E7A4C)
 ![Privacy-first](https://img.shields.io/badge/privacy--first-zero%20data%20egress-1E7A4C)
 ![llama.cpp](https://img.shields.io/badge/llama.cpp-b12020-blue)
 
@@ -84,7 +85,7 @@ A few choices I made along the way:
 - **Asks first.** Risky steps need your OK, and some things never run, whoever asks.
 - **Open source.** MIT licence. Kotlin and llama.cpp.
 
-*Rodeai* ("ro-day-eye") is rodeo + AI: you hold the reins, a private model rides your phone.
+*Rodeai* ("ro-day-eye") is rodeo + AI: you hold the reins, a local, private model rides your phone.
 
 ## Things you might not expect
 
@@ -313,7 +314,7 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 
 ### Privacy
 
-- Privacy-first: zero data egress. The only network use is downloading a model or voice part from Hugging Face or GitHub, when you tap Download. A web search you ask for opens in your browser.
+- Runs offline, privacy-first: zero data egress. The only network use is downloading a model or voice part from Hugging Face or GitHub, when you tap Download. A web search you ask for opens in your browser.
 - No accounts, no analytics, no ads.
 - The memory note and saved chats are plain Markdown files in the app's own folder on the phone. Turn off *Save chats* in Settings to keep chats only in memory.
 
