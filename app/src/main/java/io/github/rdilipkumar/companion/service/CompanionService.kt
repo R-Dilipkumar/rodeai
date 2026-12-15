@@ -94,6 +94,8 @@ class CompanionService : Service() {
       VoiceStatus.Off -> "Off"
       VoiceStatus.Preparing -> "Getting ready…"
       VoiceStatus.WaitingForWakeWord -> "Say your wake phrase"
+      VoiceStatus.Resting -> "Resting. Say your wake phrase"
+      VoiceStatus.Waking -> "Initializing…"
       VoiceStatus.Listening -> "Listening…"
       VoiceStatus.Thinking -> "Thinking…"
       VoiceStatus.Speaking -> "Speaking…"

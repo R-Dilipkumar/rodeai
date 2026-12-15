@@ -81,6 +81,8 @@ sealed interface BrainState {
   data object NoModel : BrainState
   data class Loading(val name: String) : BrainState
   data class Ready(val name: String) : BrainState
+  /** Freed to give its memory back; [Conversation.wake] loads it again. */
+  data class Resting(val name: String) : BrainState
   data class Failed(val message: String) : BrainState
 }
 
@@ -97,7 +99,7 @@ class Conversation(
   private val engine = LlamaEngine(app.applicationInfo.nativeLibraryDir)
   private val cacheDir = app.cacheDir
   private val keyguard = app.getSystemService(KeyguardManager::class.java)
-  private val toolRunner = ToolRunner(settings, approvals, actionLog) { keyguard.isKeyguardLocked }
+  private val toolRunner = ToolRunner(settings, approvals, actionLog, phoneLocked = { keyguard.isKeyguardLocked })
   /** This chat, in the log: one per app start. */
   val chatId: String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date())
   @Volatile private var replyJob: Job? = null
@@ -254,6 +256,25 @@ class Conversation(
     }
   }
 
+  /** Frees the model's memory, unless a reply is being written. The chat stays. */
+  suspend fun rest() {
+    if (_writing.value) return
+    refreshJob?.cancelAndJoin()
+    oneReplyAtATime.withLock {
+      val ready = _brain.value as? BrainState.Ready ?: return
+      _brain.value = BrainState.Resting(ready.name)
+      preparedPrefix = null
+      engine.unload()
+    }
+  }
+
+  /** Loads the model again after [rest]; does nothing when it isn't resting. */
+  fun wake() {
+    val resting = _brain.value as? BrainState.Resting ?: return
+    _brain.value = BrainState.Loading(resting.name)
+    loadSelected()
+  }
+
   private suspend fun load(model: LocalModel) {
     _brain.value = BrainState.Loading(model.name)
     store.beginNativeLoad(model.path)
@@ -313,17 +334,12 @@ class Conversation(
    * done: never words written before a tool call or a promise asked again, which the voice would otherwise say.
    * Returns when the reply has ended. Cancel the caller to stop it.
    */
-  suspend fun ask(message: String, source: String = "chat", onAnswer: (String) -> Unit = {}) = oneReplyAtATime.withLock {
-    val shown = _lines.value.filter { it.text.isNotBlank() || it.toolUses.isNotEmpty() }
-    val newestReply = shown.lastOrNull { !it.fromUser }?.id
-    val history = shown.map { line ->
-      // Only the newest reply keeps its steps whole ("call the second one" needs them); older ones keep one line each.
-      val uses = line.toolUses.map { use ->
-        val result = SaveHint.without(ToolResults.forHistory(use.result))
-        use.copy(result = if (line.id == newestReply) result else ToolResults.oneLine(result, OLD_STEP_CHARS))
-      }
-      GemmaPrompt.Turn(if (line.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, line.text, uses)
-    }
+  suspend fun ask(
+    message: String,
+    source: String = "chat",
+    onAnswer: (text: String, steps: List<GemmaPrompt.ToolUse>, specs: List<ToolSpec>) -> Unit = { _, _, _ -> },
+  ) = oneReplyAtATime.withLock {
+    val history = earlierTurns()
     val replyId = nextLineId.incrementAndGet()
     _lines.update {
       it + ChatLine(nextLineId.incrementAndGet(), fromUser = true, text = message) +
@@ -404,29 +420,22 @@ class Conversation(
             callOpening = "${GemmaToolFormat.CALL_START}call:$plainCall{"
             continue
           }
-          val acted = toolUses.any { use ->
-            !use.result.startsWith("Error:") && tools.firstOrNull { it.spec.name == use.call.name }?.spec?.riskOf(use.call.arguments) != Risk.READ
-          }
           val said = MoodTags.strip(reader.visibleText())
-          val refused = toolUses.lastOrNull()?.takeIf { it.result.startsWith(ToolRunner.REFUSED) }
-          val mayRetry = !promiseRetried && step < maxSteps && !acted && refused == null
-          val lastFailed = toolUses.lastOrNull()?.result?.startsWith("Error:") == true
-          val claimedWithoutCall = (toolUses.isEmpty() || lastFailed) && Promises.claimsDone(said) ||
-            toolUses.isEmpty() && Promises.statesPhoneFact(said)
-          if (refused != null && !acted && !Promises.mentionsRefusal(said)) {
-            Log.i(TAG, "The reply after the user said no to ${refused.call.name} didn't say so: showing what happened instead")
-            val honest = "I didn't do it: ${refused.call.name} needs your OK, and it wasn't given."
-            updateLine(replyId) { it.copy(text = textBefore + honest) }
-            answer.clear().append(honest)
-            break
-          }
-          // A promise is retried on questions too ("I'll search your notes"); a reply that asks something back isn't a promise.
-          if (mayRetry && (Promises.isPromise(said) || Promises.isRefusalToAct(said) || claimedWithoutCall)) {
-            Log.i(TAG, "The model said it would act, or that it can't, but made no tool call: asking again with a call opened")
-            promiseRetried = true
-            updateLine(replyId) { it.copy(text = textBefore) }
-            callOpening = "${GemmaToolFormat.CALL_START}call:"
-            continue
+          when (val check = AnswerCheck.of(said, toolUses, tools.map { it.spec }, mayAskAgain = !promiseRetried && step < maxSteps)) {
+            AnswerCheck.Keep -> Unit
+            is AnswerCheck.SayRefused -> {
+              Log.i(TAG, "The reply after the user said no to ${check.toolName} didn't say so: showing what happened instead")
+              updateLine(replyId) { it.copy(text = textBefore + check.text) }
+              answer.clear().append(check.text)
+              break
+            }
+            AnswerCheck.AskAgain -> {
+              Log.i(TAG, "The model said it would act, or that it can't, but made no tool call: asking again with a call opened")
+              promiseRetried = true
+              updateLine(replyId) { it.copy(text = textBefore) }
+              callOpening = "${GemmaToolFormat.CALL_START}call:"
+              continue
+            }
           }
           show(reader.flush())
           reader.thoughts().takeIf { it.isNotEmpty() }?.let { thought -> updateLine(replyId) { it.copy(thought = thought) } }
@@ -464,10 +473,10 @@ class Conversation(
         }
         runAndKeep(call, reader.thoughts())
       }
-      answer.toString().trim().takeIf { it.isNotEmpty() }?.let(onAnswer)
+      answer.toString().trim().takeIf { it.isNotEmpty() }?.let { onAnswer(it, toolUses, tools.map { tool -> tool.spec }) }
       val reply = MoodTags.strip(_lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()).trim()
       val actions = toolUses
-        .filter { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.riskOf(use.call.arguments) != Risk.READ }
+        .filter { use -> AnswerCheck.changes(use, tools.map { it.spec }) }
         .map { ToolResults.forHistory(it.result) }
       val problems = connectors.replyFinished(message, reply, actions)
       if (problems.isNotEmpty()) updateLine(replyId) { it.copy(note = "Error: ${problems.joinToString("; ")}") }
@@ -484,19 +493,37 @@ class Conversation(
       updateLine(replyId) { it.copy(endedMs = System.currentTimeMillis()) }
       firstStats?.let { s -> updateLine(replyId) { it.copy(note = it.note ?: describe(s)) } }
       Log.i(TAG, "Reply done after ${toolUses.size} tool steps")
-      val line = _lines.value.firstOrNull { it.id == replyId }
-      actionLog.add(
-        LogEntry(
-          startMs, LogKind.REQUEST, source, "request", message,
-          listOfNotNull(line?.text?.let { MoodTags.strip(it).trim() }?.takeIf { it.isNotBlank() }, line?.note?.takeIf { it.startsWith("Error") || it.startsWith("Stopped") })
-            .joinToString("\n").take(ActionLog.MAX_RESULT_CHARS),
-          changes = false, id = requestId, chatId = chatId, durationMs = System.currentTimeMillis() - startMs,
-          outcome = if (currentCoroutineContext()[Job]?.isCancelled == true) LogOutcome.STOPPED else outcome,
-        ),
-      )
+      logRequest(message, source, requestId, startMs, replyId, if (currentCoroutineContext()[Job]?.isCancelled == true) LogOutcome.STOPPED else outcome)
       replyJob = null
       _writing.value = false
     }
+  }
+
+  /** The chat so far, as the model should read it again. */
+  private fun earlierTurns(): List<GemmaPrompt.Turn> {
+    val shown = _lines.value.filter { it.text.isNotBlank() || it.toolUses.isNotEmpty() }
+    val newestReply = shown.lastOrNull { !it.fromUser }?.id
+    return shown.map { line ->
+      // Only the newest reply keeps its steps whole ("call the second one" needs them); older ones keep one line each.
+      val uses = line.toolUses.map { use ->
+        val result = SaveHint.without(ToolResults.forHistory(use.result))
+        use.copy(result = if (line.id == newestReply) result else ToolResults.oneLine(result, OLD_STEP_CHARS))
+      }
+      GemmaPrompt.Turn(if (line.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, line.text, uses)
+    }
+  }
+
+  private fun logRequest(message: String, source: String, requestId: Long, startMs: Long, replyId: Long, outcome: LogOutcome) {
+    val line = _lines.value.firstOrNull { it.id == replyId }
+    val reply = line?.text?.let { MoodTags.strip(it).trim() }?.takeIf { it.isNotBlank() }
+    val problem = line?.note?.takeIf { it.startsWith("Error") || it.startsWith("Stopped") }
+    actionLog.add(
+      LogEntry(
+        startMs, LogKind.REQUEST, source, "request", message,
+        listOfNotNull(reply, problem).joinToString("\n").take(ActionLog.MAX_RESULT_CHARS),
+        changes = false, id = requestId, chatId = chatId, durationMs = System.currentTimeMillis() - startMs, outcome = outcome,
+      ),
+    )
   }
 
   /**
@@ -542,8 +569,6 @@ class Conversation(
 
   /** The calls that worked in this chat, newest last: save_tool only saves steps that ran. */
   fun triedCalls(): List<ToolCall> = _lines.value.flatMap { it.toolUses }.filterNot { ToolRunner.failed(it.result) }.map { it.call }
-
-
 
   /** Runs one tool as the user asked from the Tools section, with the same checks a reply uses. */
   suspend fun runToolNow(call: ToolCall, tool: Tool): String = runTool(call, listOf(tool), ToolRunner.Origin("Try it", chatId))

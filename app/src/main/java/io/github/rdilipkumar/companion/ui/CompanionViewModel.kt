@@ -136,7 +136,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   fun refreshModels() {
     _hasFileAccess.value = store.hasAllFilesAccess()
     conversation.refreshModels()
-    _speechInstalled.value = SpeechCatalog.all.filter { it.isInstalled(voice.speechRoot) }.map { it.id }.toSet()
+    _speechInstalled.value = SpeechCatalog.all.filter { it.isInstalled(voice.models.root) }.map { it.id }.toSet()
   }
 
   fun chooseModel(path: String) = conversation.chooseModel(path)
@@ -341,7 +341,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun startSpeechDownload(part: SpeechPart) = startJob(part.id, part.sizeBytes) { onProgress ->
-    SpeechInstaller.install(part, voice.speechRoot, onProgress)
+    SpeechInstaller.install(part, voice.models.root, onProgress)
   }
 
   private val _customSpeech = MutableStateFlow(CustomSpeechModels.found)
@@ -356,7 +356,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
       val resolver = getApplication<Application>().contentResolver
       val message = withContext(Dispatchers.IO) {
         val name = FolderImporter.folderName(resolver, tree).replace(Regex("[^\\w.\\- ]"), "_").trim().ifEmpty { "model" }
-        val target = File(CustomSpeechModels.folder(voice.speechRoot), name)
+        val target = File(CustomSpeechModels.folder(voice.models.root), name)
         if (target.exists()) return@withContext "There's already a model called $name. Remove it first."
         _customSpeechMessage.value = "Copying $name…"
         try {
@@ -371,7 +371,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
           target.deleteRecursively()
           return@withContext "$name isn't a model folder the app knows. ${CustomSpeechModels.SUPPORTED}"
         }
-        CustomSpeechModels.refresh(voice.speechRoot)
+        CustomSpeechModels.refresh(voice.models.root)
         "Added $name as a ${kind.label}. Tap Use next to it to switch to it."
       }
       _customSpeech.value = CustomSpeechModels.found
@@ -489,7 +489,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     val clean = phrase.trim().replace(Regex("\\s+"), " ")
     if (clean.split(' ').size < 2) return "Use two words or more, like Hey Rodeai: one word wakes it by mistake too often."
     val own = CustomSpeechModels.inSlot(SpeechSlot.WAKE_WORD).firstOrNull { it.id == settings.wakeModelId.value }
-    val tokens = own?.let { File(it.folder, "tokens.txt") } ?: File(voice.speechRoot, "${SpeechCatalog.WAKE_WORD.installedAs}/tokens.txt")
+    val tokens = own?.let { File(it.folder, "tokens.txt") } ?: File(voice.models.root, "${SpeechCatalog.WAKE_WORD.installedAs}/tokens.txt")
     if (!tokens.isFile) return "Download the wake-word model first."
     if (WakeTokens.split(clean, WakeTokens.read(tokens)) == null) return "\"$clean\" can't be spelt with this wake model's sounds."
     settings.setWakePhrase(clean)
@@ -505,7 +505,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
       if (settings.detectorModelId.value == model.id) chooseDetector(null)
       withContext(Dispatchers.IO) {
         model.folder.deleteRecursively()
-        CustomSpeechModels.refresh(voice.speechRoot)
+        CustomSpeechModels.refresh(voice.models.root)
       }
       _customSpeech.value = CustomSpeechModels.found
       _customSpeechMessage.value = "Removed ${model.name}."

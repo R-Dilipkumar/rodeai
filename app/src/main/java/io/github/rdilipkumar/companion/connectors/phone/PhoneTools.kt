@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.connectors.phone
 
+import android.os.BatteryManager
 import io.github.rdilipkumar.companion.agent.tools.ParamType
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
@@ -33,8 +34,10 @@ object PhoneTools {
         "volume: a percent from 0 to 100, or up or down. flashlight: on or off. media: play, pause, next or previous.",
         required = false,
       ),
+      ToolParam("app", ParamType.TEXT, "media: the music app to use, like Spotify, when the user names one.", required = false),
     ),
     risk = Risk.CHANGE,
+    worksLocked = { true },
     actionRisks = mapOf("time" to Risk.READ, "status" to Risk.READ),
   )
 
@@ -54,6 +57,13 @@ object PhoneTools {
         LevelValue.Percent(percent)
       }
     }
+  }
+
+  fun charging(status: Int, pluggedIn: Boolean): String = when {
+    status == BatteryManager.BATTERY_STATUS_CHARGING -> "charging"
+    status == BatteryManager.BATTERY_STATUS_FULL && pluggedIn -> "full and plugged in"
+    pluggedIn -> "plugged in but not charging"
+    else -> "not charging"
   }
 
   fun onOff(said: String): Boolean = when (said.trim().lowercase()) {

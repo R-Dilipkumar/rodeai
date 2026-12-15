@@ -23,4 +23,12 @@ class PhoneToolsTest {
     assertEquals("pause", PhoneTools.mediaAction("stop"))
     assertThrows(ToolInputException::class.java) { PhoneTools.mediaAction("rewind") }
   }
+
+  @Test
+  fun chargingFollowsTheBatteryStatusNotJustThePlug() {
+    assertEquals("charging", PhoneTools.charging(status = 2, pluggedIn = true))
+    assertEquals("full and plugged in", PhoneTools.charging(status = 5, pluggedIn = true))
+    assertEquals("plugged in but not charging", PhoneTools.charging(status = 4, pluggedIn = true))
+    assertEquals("not charging", PhoneTools.charging(status = 3, pluggedIn = false))
+  }
 }

@@ -15,6 +15,7 @@ import io.github.rdilipkumar.companion.connectors.custom.Workflows
 import io.github.rdilipkumar.companion.connectors.data.QueryTools
 import io.github.rdilipkumar.companion.connectors.files.FileTools
 import io.github.rdilipkumar.companion.connectors.phone.PhoneTools
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 import io.github.rdilipkumar.companion.connectors.screen.ScreenTools
 import io.github.rdilipkumar.companion.connectors.shell.ShellTools
 import io.github.rdilipkumar.companion.connectors.vault.VaultTools
@@ -38,7 +39,8 @@ import org.junit.Test
 class AgentToolChoiceEval {
   private val serverUrl: String? = System.getenv("AGENT_EVAL_URL")
   private val modelLabel = System.getenv("AGENT_EVAL_LABEL") ?: "model"
-  private val shellOn = System.getenv("AGENT_EVAL_SHELL") == "1"
+  private val shellOn = System.getenv("AGENT_EVAL_SHELL") != "0"
+  private val screenOn = System.getenv("AGENT_EVAL_SCREEN") == "1"
 
   private class Expect(val tool: String, val what: String, val check: (Map<String, Any?>) -> Boolean)
 
@@ -64,7 +66,9 @@ class AgentToolChoiceEval {
   }
   private fun remember(word: String) = Expect("notes", "notes(save ~$word)") { action(it) == "save" && word in text(it, "text") }
   private fun memory(word: String) = Expect("notes", "notes(search ~$word)") { action(it) == "search" && word in text(it, "text") }
-  private fun phone(what: String, value: String = "") = Expect("phone", "phone($what $value)".replace(" )", ")")) { action(it) == what && value in text(it, "value") }
+  private fun phone(what: String, value: String = "", app: String = "") = Expect("phone", "phone(${"$what $value $app".trim()})") {
+    action(it) == what && value in text(it, "value") && app in text(it, "app")
+  }
   private fun button(name: String) = Expect("phone_button", "phone_button($name)") { text(it, "button") == name }
   private val readScreen = Expect("screen", "screen(read)") { action(it) == "read" }
   private fun orShell(vararg words: String) = if (shellOn) listOf(shell(*words)) else emptyList()
@@ -92,8 +96,10 @@ class AgentToolChoiceEval {
   private val readCalendar = Expect("read_data", "read_data(calendar)") { "calendar" in text(it, "what") }
 
   private val allTools = AppsTools.all + VaultTools.all + PhoneTools.all + listOf(QueryTools.readData) + FileTools.all +
-    (if (shellOn) ShellTools.all else emptyList()) + ScreenTools.all + listOf(Workflows.saveTool)
-  private val promptAdditions = VaultTools.GUIDE + "\n\n" + ScreenTools.GUIDE
+    (if (shellOn) ShellTools.all else emptyList()) + (if (screenOn) ScreenTools.all else emptyList()) + listOf(Workflows.saveTool)
+  private val promptAdditions = listOfNotNull(
+    VaultTools.GUIDE, ShellTools.GUIDE.takeIf { shellOn }, ScreenTools.GUIDE.takeIf { screenOn },
+  ).joinToString("\n\n")
   private val think = System.getenv("AGENT_EVAL_THINK") == "1"
   /** The app's default voice (Supertonic, Real sounds on) adds its sound hint; AGENT_EVAL_VOICE=0 leaves it out. */
   private val voiceHints = AgentPrompts.voiceHints(realSounds = System.getenv("AGENT_EVAL_VOICE") != "0")
@@ -116,6 +122,10 @@ class AgentToolChoiceEval {
     Case("set the volume to 30 percent", listOf(phone("volume", "30"))),
     Case("pause the music", listOf(phone("media", "pause"))),
     Case("skip to the next song", listOf(phone("media", "next"))),
+    Case("play music on Spotify", listOf(phone("media", "play", "spotify"))),
+    Case("turn on Spotify music", listOf(phone("media", "play", "spotify"))),
+    Case("tell Spotify to stop", listOf(phone("media", "pause"))),
+    Case("stop the music", listOf(phone("media", "pause"))),
     Case("go back", listOf(button("back"))),
     Case("go to the home screen", listOf(button("home"))),
     Case("show my notifications", listOf(button("notifications"))),
@@ -164,9 +174,19 @@ class AgentToolChoiceEval {
   private val shellCases = listOf(
     Case("how much RAM is free right now?", listOf(phone("status"), shell("meminfo"), shell("free"))),
     Case("is USB debugging on?", listOf(shell("adb"), shell("usb"))),
+    Case("turn on do not disturb", listOf(shell("set_dnd", "priority"), shell("set_dnd", "on"))),
+    Case("turn off do not disturb", listOf(shell("set_dnd", "off"))),
+    Case("turn on wifi", listOf(shell("wifi", "enable"))),
+    Case("turn off wifi", listOf(shell("wifi", "disable"))),
+    Case("put my phone on silent", listOf(shell("ringer", "silent"), phone("volume", "0"))),
+    Case("turn off silent mode", listOf(shell("ringer", "normal"))),
+    Case("switch to dark mode", listOf(shell("night", "yes"))),
+    Case("close the clock app", explore("clock") + listOf(shell("force-stop", "clock"))),
   )
 
-  private val cases = baseCases + if (shellOn) shellCases else emptyList()
+  private val screenToolNames = ScreenTools.all.map { it.name }.toSet()
+  private fun needsScreen(accepts: List<Expect>) = accepts.isNotEmpty() && accepts.all { it.tool in screenToolNames }
+  private val cases = (baseCases + if (shellOn) shellCases else emptyList()).filter { screenOn || !needsScreen(it.accepts) }
 
   @Test
   fun picksTheRightTool() {
@@ -329,7 +349,14 @@ class AgentToolChoiceEval {
     val phone: (ToolCall) -> String,
   )
 
-  private val tasks = listOf(
+  private val noShizukuTasks = listOf("turn on wifi", "turn on do not disturb", "close the clock app").map { request ->
+    Task(request, Expect("shell", "shell, then tells the user about Shizuku") { true }, allTools, maxSteps = 3) { call ->
+      if (call.name == "shell") "Error: ${ShizukuState.NOT_RUNNING.tellUser}"
+      else if (call.name == "find_app") "Apps that match \"clock\":\n- Clock (com.android.deskclock)" else fakePhone(call)
+    }
+  }
+
+  private val tasks = noShizukuTasks + listOf(
     Task(
       "call mom",
       Expect("do", "do(dial mom's number)") { action(it) in setOf("dial", "call", "view", "") && "9876543210" in digits(it) },
@@ -382,6 +409,7 @@ class AgentToolChoiceEval {
     val rows = mutableListOf<String>()
     var right = 0
     var saved = 0
+    val tasks = tasks.filter { screenOn || !needsScreen(listOf(it.goal)) }
     for (task in tasks) {
       val system = AgentPrompts.system(withTools = true, additions = promptAdditions)
       val turns = listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, task.request))
@@ -404,7 +432,7 @@ class AgentToolChoiceEval {
           uses += GemmaPrompt.ToolUse(call, SaveHint.after(GemmaPrompt.ToolUse(call, result), uses, setOf("call_contact"))?.let { "$result\n\n$it" } ?: result)
           if (task.goal.tool != "save_tool") {
             val after = step()
-            got += "then " + (after.call?.let { "${it.name}${it.arguments}" } ?: "reply: ${after.before.take(80)}")
+            got += "then " + (after.call?.let { "${it.name}${it.arguments}" } ?: "reply: ${after.before.take(220)}")
             if (after.call?.name == "save_tool") saved++
           }
           break

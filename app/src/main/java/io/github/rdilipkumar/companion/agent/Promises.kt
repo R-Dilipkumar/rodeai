@@ -4,7 +4,7 @@ object Promises {
   private val promise = Regex(
     "^\\s*(I will|I'll|I’ll|I am going to|I'm going to|I’m going to|Let me|Let's|Let’s|Let us|I can now|Now I can|Next I'll|Next, I'll)\\s+" +
       "(remember|save|note|write|add|put|set|start|open|search|look|check|find|turn|switch|close|tap|read|scroll|type|" +
-      "tick|mark|make|create|send|share|try|run)\\b",
+      "tick|mark|make|create|send|share|try|run|pause|resume|skip)\\b",
     RegexOption.IGNORE_CASE,
   )
   /** "I can search your notes for that." An offer to do it now, not a list of what it can do. */
@@ -33,7 +33,7 @@ object Promises {
 
   private val doneClaim = Regex(
     "^\\s*(?:(?:done|okay|ok|sure|got it)[,.!]?\\s*)?I(?:\\s+have|'ve|’ve)?\\s+(?:just\\s+)?(?:saved|remembered|noted|stored|" +
-      "added|written|wrote|set|turned|switched|opened|ticked|checked off|deleted|sent|changed|put)\\b",
+      "added|written|wrote|set|turned|switched|opened|ticked|checked off|deleted|sent|changed|put|paused|resumed|skipped|stopped)\\b",
     RegexOption.IGNORE_CASE,
   )
 

@@ -4,7 +4,9 @@ import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 
 enum class ShellRisk { READ, CHANGE, DANGER, BLOCKED }
 
-data class ShellVerdict(val risk: ShellRisk, val reason: String, val alwaysAsk: Boolean = false)
+data class ShellVerdict(val risk: ShellRisk, val reason: String, val alwaysAsk: Boolean = false) {
+  val warning: String get() = if (alwaysAsk) "Risky: $reason." else "${reason.replaceFirstChar(Char::uppercase)}."
+}
 
 interface PackageFacts {
   fun keepsPhoneWorking(packageName: String): Boolean
@@ -67,6 +69,9 @@ object ShellPolicy {
   /** dumpsys words that change a service's state instead of printing it, like dumpsys battery set level 5. */
   val dumpsysChangeWords = setOf("set", "unplug", "reset", "enable", "disable", "force-idle", "unforce", "step", "put", "clear")
 
+  private const val CUTS_OFF_INTERNET = "it can take the phone, and devices on its hotspot, offline"
+  private val networkSettings = setOf("airplane_mode_on", "mobile_data", "wifi_on")
+
   private const val CUTS_OFF_WIRELESS = "it can cut off Shizuku when it was started over wireless debugging, and the companion can't switch it back"
 
   private val wholeFolders = setOf("", "/sdcard", "/storage", "/storage/emulated", "/storage/emulated/0", "/storage/self/primary", "/data", "/system", "/mnt", "/vendor")
@@ -116,6 +121,22 @@ object ShellPolicy {
     return rest
   }
 
+  private val quickSwitches = listOf(
+    "cmd notification set_dnd", "cmd uimode night", "cmd audio set-ringer-mode", "svc wifi enable", "svc bluetooth enable", "svc bluetooth disable",
+  ).map { it.split(' ') }
+
+  /** True for the everyday switches that can't send, delete or cut the phone off, so they may work while it's locked. */
+  fun isQuickSwitch(command: String): Boolean {
+    val words = try {
+      split(command).map { it.lowercase() }
+    } catch (_: ToolInputException) {
+      return false
+    }
+    return quickSwitches.any { words.take(it.size) == it }
+  }
+
+  private val closesApps = setOf("force-stop", "kill")
+
   /** True when [command] hands data to another app (am start, a broadcast, a content write), which can carry it off the phone. */
   fun sendsOut(command: String): Boolean {
     val words = try {
@@ -125,7 +146,8 @@ object ShellPolicy {
     }
     val program = words.first().substringAfterLast('/').lowercase()
     val sub = words.getOrNull(1)?.lowercase()
-    return program == "am" || (program == "cmd" && sub == "activity") || (program == "content" && sub != "query") ||
+    val activity = if (program == "am") sub else if (program == "cmd" && sub == "activity") words.getOrNull(2)?.lowercase().orEmpty() else null
+    return (activity != null && activity !in closesApps) || (program == "content" && sub != "query") ||
       program in wrappers
   }
 
@@ -175,7 +197,11 @@ object ShellPolicy {
       "get", "list" -> read()
       "put" -> {
         val key = lower.getOrNull(at + 2) ?: return change()
-        if (key in accessSettings) danger("it changes which apps can read and control the screen") else change()
+        when {
+          key in accessSettings -> danger("it changes which apps can read and control the screen")
+          key in networkSettings || key.startsWith("mobile_data") -> danger(CUTS_OFF_INTERNET)
+          else -> change()
+        }
       }
       else -> danger("it deletes or resets settings")
     }
@@ -195,7 +221,13 @@ object ShellPolicy {
       "input" -> input(rest)
       "window" -> if (rest.size <= 1) read() else danger("it changes the screen size or density, which can make the phone hard to use")
       "wifi" -> if (rest.any { it.lowercase() == "disabled" }) danger(CUTS_OFF_WIRELESS) else if (isRead(sub)) read() else change()
-      "connectivity" -> if (sub == "airplane-mode" && rest.any { it.lowercase() == "enable" }) danger(CUTS_OFF_WIRELESS) else if (isRead(sub)) read() else change()
+      "connectivity" -> when {
+        sub == "airplane-mode" && rest.any { it.lowercase() == "enable" } -> danger(CUTS_OFF_WIRELESS)
+        sub in setOf("tether", "stop-tethering") -> danger(CUTS_OFF_INTERNET)
+        isRead(sub) -> read()
+        else -> change()
+      }
+      "phone" -> if (isRead(sub)) read() else danger(CUTS_OFF_INTERNET)
       "power" -> when {
         rest.any { it.lowercase() in setOf("reboot", "shutdown") } -> danger("it restarts or shuts down the phone, and Shizuku must be started again after that")
         isRead(sub) -> read()
@@ -240,6 +272,7 @@ object ShellPolicy {
       danger("it restarts or shuts down the phone, and Shizuku must be started again after that")
     sub == "usb" -> danger("it changes the USB connection, which can cut off Shizuku when it was started over USB")
     sub == "wifi" && args.getOrNull(1)?.lowercase() == "disable" -> danger(CUTS_OFF_WIRELESS)
+    sub == "data" && args.getOrNull(1)?.lowercase() == "disable" -> danger(CUTS_OFF_INTERNET)
     else -> change()
   }
 

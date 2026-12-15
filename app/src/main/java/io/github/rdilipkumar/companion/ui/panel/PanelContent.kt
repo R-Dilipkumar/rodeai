@@ -168,6 +168,7 @@ private fun LatestExchange(lines: List<ChatLine>, brain: BrainState, reading: Fl
   val colors = MaterialTheme.colorScheme
   val status = if (reading != null) "Reading its instructions: ${(reading * 100).toInt()}%…" else when (brain) {
     is BrainState.Ready -> null
+    is BrainState.Resting -> "Resting to free memory."
     BrainState.NoModel -> "No brain yet. Open the app and get one in Models."
     is BrainState.Loading -> "Loading the brain (${brain.name})…"
     is BrainState.Failed -> brain.message

@@ -52,6 +52,8 @@ data class ToolSpec(
   val sendsOut: (arguments: Map<String, Any?>) -> Boolean = { false },
   /** True for a call that can't be undone, like deleting a file: it always asks, even with asking switched off. */
   val permanent: (arguments: Map<String, Any?>) -> Boolean = { false },
+  /** True for a call so harmless that it may run on a locked phone, once the user has switched that on. */
+  val worksLocked: (arguments: Map<String, Any?>) -> Boolean = { false },
   /** What a call will do, in plain words, for the question asking the user to allow it. */
   val explain: ((arguments: Map<String, Any?>) -> String)? = null,
 ) {

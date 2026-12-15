@@ -128,8 +128,16 @@ class CompanionApp : Application() {
       }
     }
   }
-  val voice by lazy { VoiceLoop(this, conversation, settings, scope) }
+  val voice by lazy { VoiceLoop(this, conversation, settings, scope, appInFront = { appInFront }) }
   val panel by lazy { FloatingPanel(this) }
+  @Volatile private var appInFront = false
+
+  fun setAppInFront(inFront: Boolean) {
+    appInFront = inFront
+    panel.setAppInFront(inFront)
+    if (inFront) conversation.wake()
+  }
+
   private val approvalNotice by lazy { ApprovalNotice(this, approvals) }
 
   override fun onCreate() {
@@ -209,8 +217,8 @@ class CompanionApp : Application() {
     val (tune, check) = clips.take(3) to clips.drop(3)
     val result = voice.calibrateWake(tune)
     val keywords = result.keywords(prefix)
-    val calibration = WakeCalibration(voice.wakeModelFiles(), cacheDir)
-    val default = WakeTokens.keywordsLine(settings.wakePhrase.value, WakeTokens.read(voice.wakeModelFiles().tokens)).orEmpty()
+    val calibration = WakeCalibration(voice.models.wakeFiles(), cacheDir)
+    val default = WakeTokens.keywordsLine(settings.wakePhrase.value, WakeTokens.read(voice.models.wakeFiles().tokens)).orEmpty()
     Log.i("Companion", "Wake calibration ($prefix): caught ${result.caught} of ${result.clips}; keywords:\n$keywords")
     Log.i("Companion", "Held-out clips caught: tuned ${calibration.count(keywords, check)}, untuned ${calibration.count(default, check)} of ${check.size}")
     File(folder, "negatives-16k.wav").takeIf { it.isFile }?.let { negatives ->
@@ -238,6 +246,7 @@ class CompanionApp : Application() {
         if (intent.getBooleanExtra("stop", false)) conversation.stopReply()
         if (intent.getBooleanExtra("trim", false)) scope.launch { conversation.trimModelMemoryForTest() }
         intent.getStringExtra("wake_phrase")?.let(settings::setWakePhrase)
+        intent.getStringExtra("wav")?.let(voice.mic::feedTestAudio)
         intent.getStringExtra("wake_calibrate")?.let { prefix -> scope.launch { calibrateWakeForTest(prefix) } }
         if (intent.hasExtra("ask_first")) settings.setAskFirst(intent.getBooleanExtra("ask_first", true))
         intent.getStringExtra("ask")?.let { question ->

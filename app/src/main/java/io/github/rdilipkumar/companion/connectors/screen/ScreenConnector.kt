@@ -14,11 +14,12 @@ private const val TAG = "Companion"
 
 class ScreenConnector(private val approvals: Approvals) : Connector {
   override val id = "screen"
-  override val title = "Screen and touch"
+  override val title = "Screen and touch (experimental)"
   override val description =
-    "Reads the screen and taps, types and scrolls in other apps for you. Needs Screen control turned on below. " +
+    "Off until you turn it on: it can still tap the wrong thing. Reads the screen and taps, types and scrolls in other " +
+      "apps for you. Needs Screen control too. " +
       "Asks you first before it taps things like Send, Pay or Delete."
-  override val onByDefault = true
+  override val onByDefault = false
 
   override val tools = listOf(
     Tool(ScreenTools.screen) {
@@ -49,7 +50,7 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
   private suspend fun tap(arguments: ToolArguments): String {
     val service = service()
     val item = currentItem(service, arguments.wholeNumber("number")) ?: return outdated("tapped", service.read())
-    if (RiskyActions.isRiskyTap(item.label)) confirm(service, "Tap ${item.describe()}?", always = RiskyActions.isPermanent(item.label))
+    if (RiskyActions.asksFirst(item.label)) confirm(service, "Tap ${item.describe()}?", always = RiskyActions.isPermanent(item.label))
     return service.tap(item, arguments.yesNoOrNull("hold") ?: false)
   }
 
@@ -65,7 +66,7 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
       if (!service.stillShows(chosen)) return outdated("typed", service.read())
       if (chosen.role == ItemRole.TEXT || chosen.role == ItemRole.LIST) service.onlySafeField() ?: chosen else chosen
     }
-    if (item.role != ItemRole.FIELD && RiskyActions.isRiskyTap(item.label)) {
+    if (item.role != ItemRole.FIELD && RiskyActions.asksFirst(item.label)) {
       throw ToolInputException("${item.describe()} is a button, not a text box. Tap it only if the user wants it pressed.")
     }
     val enter = arguments.yesNoOrNull("enter") ?: RiskyActions.isSearchField(item.label)
@@ -124,6 +125,13 @@ object RiskyActions {
 
   /** A tap that can't be undone asks even with asking switched off. */
   fun isPermanent(label: String): Boolean = permanentTap.containsMatchIn(label)
+
+  private val connectionSwitch = Regex("\\b(aero?plane|airplane|flight mode|mobile data|cellular data|hotspot|tethering)\\b", RegexOption.IGNORE_CASE)
+
+  /** A switch that can take the phone, or a device on its hotspot, offline. */
+  fun cutsConnection(label: String): Boolean = connectionSwitch.containsMatchIn(label)
+
+  fun asksFirst(label: String): Boolean = isRiskyTap(label) || cutsConnection(label)
 
   fun isMessageField(label: String): Boolean = messageField.containsMatchIn(label)
 }

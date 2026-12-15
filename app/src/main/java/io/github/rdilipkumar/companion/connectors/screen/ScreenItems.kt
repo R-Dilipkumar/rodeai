@@ -73,6 +73,7 @@ object ScreenItems {
       item.state?.let { append(" $it") }
     }
     if (list.notShown > 0) append("\n(${list.notShown} more not shown; scroll to see them)")
+    else if (list.items.any { it.role == ItemRole.LIST }) append("\n(there may be more; scroll if what you need isn't here)")
   }
 
   private fun collect(node: ScreenNode, out: MutableList<ScreenItem>, used: MutableSet<ScreenNode>) {

@@ -209,6 +209,7 @@ private fun BrainPill(brain: BrainState, reading: Float?) {
     reading != null -> Pill("Reading ${(reading * 100).toInt()}%", c.accentSoft, c.accent)
     brain is BrainState.Ready -> Pill("Ready", c.goodSoft, c.good, dot = true)
     brain is BrainState.Loading -> Pill("Loading", c.accentSoft, c.accent)
+    brain is BrainState.Resting -> Pill("Resting", c.accentSoft, c.accent)
     brain is BrainState.NoModel -> Pill("No model", c.heavySoft, c.heavy)
     else -> Pill("Not loaded", c.heavySoft, c.heavy)
   }

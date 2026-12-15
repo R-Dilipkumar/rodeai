@@ -110,6 +110,7 @@ class QueryConnector(private val context: Context) : Connector {
   }
 
   private fun contacts(find: String?, one: Boolean, limit: Int): String {
+    if (one && find == null) throw ToolInputException("Say whose in find, like Mom.")
     val uri = if (find == null) Uri.parse("content://com.android.contacts/data/phones")
     else Uri.parse("content://com.android.contacts/data/phones/filter/" + Uri.encode(find))
     val rows = rows(uri, arrayOf("display_name", "data1"), null, null, "display_name ASC", limit)

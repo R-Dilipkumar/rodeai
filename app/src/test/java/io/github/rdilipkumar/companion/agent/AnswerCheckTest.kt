@@ -1,0 +1,39 @@
+package io.github.rdilipkumar.companion.agent
+
+import io.github.rdilipkumar.companion.agent.tools.ToolCall
+import io.github.rdilipkumar.companion.connectors.phone.PhoneTools
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AnswerCheckTest {
+  private val worked = step("Paused.")
+  private val failed = step("Error: nothing is playing")
+  private val refused = step(ToolRunner.REFUSED)
+
+  private fun step(result: String) = GemmaPrompt.ToolUse(ToolCall("phone", mapOf("action" to "media", "value" to "pause")), result)
+
+  private fun check(said: String, vararg steps: GemmaPrompt.ToolUse, mayAskAgain: Boolean = true) =
+    AnswerCheck.of(said, steps.toList(), PhoneTools.all, mayAskAgain)
+
+  @Test
+  fun aPromiseWithoutAnActionIsAskedAgainOnce() {
+    assertEquals(AnswerCheck.AskAgain, check("I'll pause the music for you."))
+    assertEquals(AnswerCheck.Keep, check("I'll pause the music for you.", mayAskAgain = false))
+  }
+
+  @Test
+  fun aClaimAfterAFailureIsAskedAgain() {
+    assertEquals(AnswerCheck.AskAgain, check("I've paused the music.", failed))
+    assertEquals(AnswerCheck.Keep, check("I've paused the music.", worked))
+  }
+
+  @Test
+  fun anAnswerIsKept() = assertEquals(AnswerCheck.Keep, check("The capital of Japan is Tokyo."))
+
+  @Test
+  fun aHiddenRefusalIsSaid() {
+    assertTrue(check("I've paused the music.", refused) is AnswerCheck.SayRefused)
+    assertEquals(AnswerCheck.Keep, check("I've paused one, but not the other.", worked, refused))
+  }
+}

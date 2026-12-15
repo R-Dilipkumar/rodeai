@@ -101,6 +101,7 @@ class FloatingPanel(private val app: CompanionApp) {
   }
 
   fun expand() {
+    app.conversation.wake()
     _expanded.value = true
     params.width = WindowManager.LayoutParams.MATCH_PARENT
     params.gravity = Gravity.TOP

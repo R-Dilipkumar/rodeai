@@ -251,6 +251,12 @@ class LlamaEngine(nativeLibDir: String) {
     executor.shutdown()
   }
 
+  /** Gives the model's memory back. [load] brings it back. */
+  suspend fun unload() = withContext(dispatcher) {
+    freeCurrent()
+    loadedPath = null
+  }
+
   private fun freeCurrent() {
     if (handle != 0L) {
       LlamaNative.freeModel(handle)

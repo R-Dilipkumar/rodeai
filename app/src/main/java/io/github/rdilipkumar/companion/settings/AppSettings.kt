@@ -139,6 +139,24 @@ class AppSettings(context: Context) {
   private val _keepModelReady = MutableStateFlow(prefs.getBoolean(KEY_KEEP_READY, false))
   val keepModelReady: StateFlow<Boolean> = _keepModelReady.asStateFlow()
 
+  private val _restUntilCalled = MutableStateFlow(prefs.getBoolean(KEY_REST_UNTIL_CALLED, false))
+  /** While listening, frees the model after a quiet minute; the wake phrase loads it again. */
+  val restUntilCalled: StateFlow<Boolean> = _restUntilCalled.asStateFlow()
+
+  fun setRestUntilCalled(on: Boolean) {
+    prefs.edit().putBoolean(KEY_REST_UNTIL_CALLED, on).apply()
+    _restUntilCalled.value = on
+  }
+
+  private val _workWhileLocked = MutableStateFlow(prefs.getBoolean(KEY_WORK_WHILE_LOCKED, false))
+  /** Lets the few calls marked [io.github.rdilipkumar.companion.agent.tools.ToolSpec.worksLocked] run on a locked phone. */
+  val workWhileLocked: StateFlow<Boolean> = _workWhileLocked.asStateFlow()
+
+  fun setWorkWhileLocked(on: Boolean) {
+    prefs.edit().putBoolean(KEY_WORK_WHILE_LOCKED, on).apply()
+    _workWhileLocked.value = on
+  }
+
   fun setKeepModelReady(on: Boolean) {
     prefs.edit().putBoolean(KEY_KEEP_READY, on).apply()
     _keepModelReady.value = on
@@ -278,6 +296,8 @@ class AppSettings(context: Context) {
     _connectorChoices.value = emptyMap()
     _toolConfigs.value = emptyMap()
     _keepModelReady.value = prefs.getBoolean(KEY_KEEP_READY, false)
+    _restUntilCalled.value = prefs.getBoolean(KEY_REST_UNTIL_CALLED, false)
+    _workWhileLocked.value = prefs.getBoolean(KEY_WORK_WHILE_LOCKED, false)
     _themeId.value = null
     _wakePhrase.value = WakeTokens.DEFAULT_PHRASE
     _wakeModelId.value = null
@@ -307,6 +327,8 @@ class AppSettings(context: Context) {
     const val KEY_TOOL_CONFIGS = "tool_configs"
     const val KEY_ACTION_SWITCHES_KEPT = "action_switches_kept"
     const val KEY_KEEP_READY = "keep_model_ready"
+    const val KEY_REST_UNTIL_CALLED = "rest_until_called"
+    const val KEY_WORK_WHILE_LOCKED = "work_while_locked"
     const val KEY_THEME = "theme"
     const val KEY_WAKE_PHRASE = "wake_phrase"
     const val KEY_WAKE_MODEL = "wake_model"

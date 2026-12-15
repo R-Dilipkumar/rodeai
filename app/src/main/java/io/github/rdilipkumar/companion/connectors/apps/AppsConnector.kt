@@ -11,6 +11,7 @@ import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import io.github.rdilipkumar.companion.connectors.data.AndroidData
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,6 +22,8 @@ private const val MIN_NAME_WORD = 4
 private const val MAX_SUBFOLDERS = 40
 private const val MAX_FOLDERS = 5
 private const val MAX_AUTHORITIES = 6
+// Not a public constant, but HyperOS and stock Android both open their Do Not Disturb page with it.
+private const val DO_NOT_DISTURB_SETTINGS = "android.settings.ZEN_MODE_SETTINGS"
 
 class AppsConnector(
   private val context: Context,
@@ -121,6 +124,12 @@ class AppsConnector(
     }
     target?.let(Doors::blocked)?.let { throw ToolInputException(it) }
     Doors.settingsPageFor(target, said)?.let { return openSettings(it) }
+    Doors.settingsPageNamed(arguments.textOrNull("app") ?: target, text)?.let { return openSettings(it) }
+    Doors.musicHint(mapOf("action" to said, "app" to arguments.textOrNull("app"), "target" to target))?.let { throw ToolInputException(it) }
+    if (Doors.asksToClose(said)) {
+      val name = arguments.textOrNull("app") ?: target ?: throw ToolInputException("Say which app to close in app.")
+      refuseToClose(findApp(name, allApps()))
+    }
     val action = Doors.actionName(said)
     val extras = Doors.extras(arguments.textListOrEmpty("extras"), action)
     action?.let { Doors.missingClockValue(it, extras) }?.let { throw ToolInputException(it) }
@@ -203,6 +212,7 @@ class AppsConnector(
     "airplane_mode" to Settings.ACTION_AIRPLANE_MODE_SETTINGS,
     "display" to Settings.ACTION_DISPLAY_SETTINGS,
     "sound" to Settings.ACTION_SOUND_SETTINGS,
+    "do_not_disturb" to DO_NOT_DISTURB_SETTINGS,
     "battery" to Intent.ACTION_POWER_USAGE_SUMMARY,
     "apps" to Settings.ACTION_APPLICATION_SETTINGS,
     "location" to Settings.ACTION_LOCATION_SOURCE_SETTINGS,
@@ -230,6 +240,12 @@ class AppsConnector(
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SEARCH_URL + URLEncoder.encode(query, "UTF-8")))
     opener.start(intent, "No browser on this phone can open web pages.", expectScreen = true)
     return "Searched the web for \"$query\"."
+  }
+
+  private fun refuseToClose(app: InstalledApp): Nothing {
+    if (app.packageName == context.packageName) throw ToolInputException("do can't close this app.")
+    ShizukuShell.state(context).tellUser?.let { throw ToolFailure(it) }
+    throw ToolInputException("do can't close apps. Use shell with command \"am force-stop ${app.packageName}\".")
   }
 
   private suspend fun openSettings(page: String): String {

@@ -8,7 +8,7 @@ import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 
 object AppsTools {
   val settingsPages = listOf(
-    "main", "wifi", "bluetooth", "mobile_network", "airplane_mode", "display", "sound", "battery",
+    "main", "wifi", "bluetooth", "mobile_network", "airplane_mode", "display", "sound", "do_not_disturb", "battery",
     "apps", "location", "storage", "accessibility", "date_time", "language", "security", "developer_options", "nfc",
   )
 
@@ -53,6 +53,8 @@ object AppsTools {
       ToolParam("extras", ParamType.TEXT_LIST, "More values the app takes, each key=value. A timer takes length=seconds; an alarm hour=7,minutes=30.", required = false),
     ),
     risk = Risk.CHANGE,
+    // Runs nothing: it only tells the model which call works the music, and that one is allowed on a locked phone.
+    worksLocked = { arguments -> Doors.musicHint(arguments) != null },
     sendsOut = Doors::sendsOut,
     explain = { arguments -> Doors.describe(arguments) },
   )
@@ -234,12 +236,41 @@ object Doors {
     return settingsPage("settings:$wanted")
   }
 
+  /** The page when the Settings app was asked to open or search for one by name, like app=Settings text=wifi. */
+  fun settingsPageNamed(app: String?, text: String?): String? {
+    if (app?.trim()?.lowercase() !in setOf("settings", "com.android.settings") || text == null) return null
+    return try {
+      settingsPage("settings:$text")
+    } catch (_: ToolInputException) {
+      null
+    }
+  }
+
+  private val closeWords = setOf("close", "close_app", "stop", "force_stop", "kill", "quit", "exit")
+
+  fun asksToClose(action: String?): Boolean = action?.trim()?.lowercase()?.replace(' ', '_') in closeWords
+
+  private val mediaWords = setOf("play", "play_music", "pause", "resume", "next", "previous")
+
+  fun musicHint(arguments: Map<String, Any?>): String? {
+    val target = arguments["target"]?.toString()?.trim()?.ifEmpty { null }
+    if (target != null && isAddress(target)) return null
+    return musicHint(arguments["action"]?.toString(), arguments["app"]?.toString()?.trim()?.ifEmpty { null } ?: target)
+  }
+
+  /** Says which call works the music, when [action] is a music word rather than something an app opens. */
+  fun musicHint(action: String?, app: String?): String? {
+    val word = action?.trim()?.lowercase()?.replace(' ', '_')?.takeIf { it in mediaWords } ?: return null
+    val value = if (word == "play_music") "play" else word
+    return "do can't work the music. Call phone with action=media, value=$value" + (app?.let { ", app=$it" } ?: "") + "."
+  }
+
   /** The settings page for `settings:wifi` or `settings`, null when [target] isn't one. */
   fun settingsPage(target: String): String? {
     val word = target.trim().lowercase()
     if (word != "settings" && !word.startsWith("settings:")) return null
     val page = word.removePrefix("settings").removePrefix(":").removeSuffix("settings").trim().replace("wi-fi", "wifi")
-      .replace(' ', '_').ifEmpty { "main" }
+      .replace(' ', '_').ifEmpty { "main" }.let { if (it == "dnd") "do_not_disturb" else it }
     if (page !in AppsTools.settingsPages) throw ToolInputException("settings page must be one of ${AppsTools.settingsPages.joinToString()}, got \"$page\"")
     return page
   }

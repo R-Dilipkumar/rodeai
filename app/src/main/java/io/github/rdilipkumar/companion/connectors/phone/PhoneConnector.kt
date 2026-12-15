@@ -3,6 +3,8 @@ package io.github.rdilipkumar.companion.connectors.phone
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
@@ -34,6 +36,8 @@ class PhoneConnector(
   private val context: Context,
   private val changes: ChangeRecorder = ChangeRecorder.NONE,
 ) : Connector {
+  private val mediaApps = MediaApps(context)
+
   override val id = "phone"
   override val title = "Phone"
   override val description =
@@ -53,7 +57,10 @@ class PhoneConnector(
       changes.change("device", "flashlight", if (on) "off" else "on", if (on) "on" else "off")
       "Turned the flashlight ${if (on) "on" else "off"}."
     }
-    else -> media(PhoneTools.mediaAction(arguments.text("value")))
+    else -> {
+      val action = PhoneTools.mediaAction(arguments.text("value"))
+      arguments.textOrNull("app")?.let { mediaIn(it, action) } ?: media(action)
+    }
   }
 
   private suspend fun volume(said: String): String {
@@ -74,17 +81,24 @@ class PhoneConnector(
     return "Set the media volume to $after%."
   }
 
+  private suspend fun mediaIn(appName: String, action: String): String {
+    val audio = context.getSystemService(AudioManager::class.java)
+    val otherMusicWasOn = audio.isMusicActive
+    val resolved = if (action == "toggle") "play" else action
+    val app = mediaApps.send(appName, keyCode(resolved))
+    return when (resolved) {
+      "play" -> if (otherMusicWasOn) "Asked $app to play." else if (musicBecomes(audio, active = true)) "Playing in $app." else throw ToolFailure("$app didn't start playing. Open it with do, then try play again.")
+      "pause" -> if (musicBecomes(audio, active = false)) "Paused." else throw ToolFailure("$app didn't pause.")
+      else -> "Asked $app for the $action track."
+    }
+  }
+
   private suspend fun media(action: String): String {
     val audio = context.getSystemService(AudioManager::class.java)
     val resolved = if (action == "toggle") (if (audio.isMusicActive) "pause" else "play") else action
     if (resolved == "pause" && !audio.isMusicActive) return "Nothing is playing."
     if (resolved == "play" && audio.isMusicActive) return "Something is already playing."
-    val keyCode = when (resolved) {
-      "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
-      "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
-      "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
-      else -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
-    }
+    val keyCode = keyCode(resolved)
     audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
     audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
     return when (resolved) {
@@ -93,6 +107,13 @@ class PhoneConnector(
       "next" -> "Asked the media app for the next track."
       else -> "Asked the media app for the previous track."
     }
+  }
+
+  private fun keyCode(action: String): Int = when (action) {
+    "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+    "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+    "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+    else -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
   }
 
   private suspend fun musicBecomes(audio: AudioManager, active: Boolean): Boolean {
@@ -145,7 +166,7 @@ class PhoneConnector(
     val freeGb = StatFs(Environment.getDataDirectory().path).availableBytes / BYTES_PER_GB
     val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
     val name = Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME) ?: "${Build.MANUFACTURER} ${Build.MODEL}"
-    return "Battery $level, ${if (battery.isCharging) "charging" else "not charging"}. Internet: ${connection()}. " +
+    return "Battery $level, ${charging()}. Internet: ${connection()}. " +
       "Wi-Fi ${onOff(context.getSystemService(WifiManager::class.java).isWifiEnabled)}, " +
       "Bluetooth ${onOff(globalOn(Settings.Global.BLUETOOTH_ON))}, airplane mode ${onOff(globalOn(Settings.Global.AIRPLANE_MODE_ON))}, " +
       "location ${onOff(context.getSystemService(LocationManager::class.java).isLocationEnabled)}. " +
@@ -153,6 +174,15 @@ class PhoneConnector(
       "Free storage ${String.format(Locale.ROOT, "%.1f", freeGb)} GB. Free memory (RAM) " +
       "${String.format(Locale.ROOT, "%.1f", memory.availMem / BYTES_PER_GB)} of ${String.format(Locale.ROOT, "%.1f", memory.totalMem / BYTES_PER_GB)} GB. $name, Android ${Build.VERSION.RELEASE}, " +
       "on for ${describeUptime(SystemClock.elapsedRealtime())} since it restarted."
+  }
+
+  // BatteryManager.isCharging says false on HyperOS while the phone is plugged in and its battery status says charging.
+  private fun charging(): String {
+    val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    return PhoneTools.charging(
+      status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1,
+      pluggedIn = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0,
+    )
   }
 
   private fun connection(): String {
@@ -185,7 +215,7 @@ class PhoneConnector(
   private companion object {
     const val MAX_BRIGHTNESS_SETTING = 255
     const val BYTES_PER_GB = 1_000_000_000.0
-    const val STATE_CHECKS = 10
+    const val STATE_CHECKS = 30
     const val STATE_CHECK_MS = 150L
   }
 }

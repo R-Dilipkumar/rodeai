@@ -104,7 +104,7 @@ fun ToolsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, on
 private fun needName(need: Need): String = when (need) {
   Need.CONTACTS -> "Contacts and calendar (read_data)"
   Need.ALL_FILES -> "Files (all files access)"
-  Need.SCREEN_CONTROL -> "Screen control (read and tap other apps)"
-  Need.SHIZUKU -> "Shell (Shizuku)"
+  Need.SCREEN_CONTROL -> "Screen control (experimental)"
+  Need.SHIZUKU -> "Shizuku (recommended)"
   Need.TERMUX -> "Termux (bash, python, curl)"
 }

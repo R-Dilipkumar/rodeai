@@ -2,6 +2,7 @@ package io.github.rdilipkumar.companion.connectors.shell
 
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -119,6 +120,24 @@ class ShellPolicyTest {
   }
 
   @Test
+  fun cuttingTheInternetAsksFirst() {
+    assertRisk(
+      ShellRisk.DANGER,
+      "svc data disable", "cmd phone data disable", "cmd connectivity stop-tethering wifi",
+      "settings put global airplane_mode_on 1", "settings put global mobile_data 0",
+    )
+    assertRisk(ShellRisk.CHANGE, "cmd notification set_dnd off", "svc wifi enable", "cmd uimode night yes", "am force-stop com.example.app")
+  }
+
+  @Test
+  fun onlyHarmlessSwitchesWorkLocked() {
+    listOf("cmd notification set_dnd off", "svc wifi enable", "adb shell svc bluetooth disable", "cmd audio set-ringer-mode SILENT")
+      .forEach { assertTrue(it, ShellPolicy.isQuickSwitch(it)) }
+    listOf("svc wifi disable", "svc data disable", "am force-stop com.example.app", "cmd notification allow_dnd com.example.app", "pm uninstall x", "", "svc")
+      .forEach { assertFalse(it, ShellPolicy.isQuickSwitch(it)) }
+  }
+
+  @Test
   fun neverEndingCommandsAreRefused() {
     assertThrows(ToolInputException::class.java) { ShellPolicy.judge(listOf("logcat"), packages) }
     assertThrows(ToolInputException::class.java) { ShellPolicy.judge(listOf("top"), packages) }
@@ -129,7 +148,7 @@ class ShellPolicyTest {
     val battery = "Current Battery Service state:\n  AC powered: false\n  level: 81\n  temperature: 352"
     assertEquals("level: 81", ShellOutput.shown(battery, "LEVEL"))
     assertEquals("No output line contains \"voltage\".", ShellOutput.shown(battery, "voltage"))
-    assertEquals("Done, no output.", ShellOutput.shown("  \n", null))
+    assertEquals(ShellOutput.DONE, ShellOutput.shown("  \n", null))
     val long = "x".repeat(ShellOutput.MAX_CHARS + 10)
     assertTrue(ShellOutput.shown(long, null).endsWith("10 more characters cut. Use find to keep only the lines you need."))
   }

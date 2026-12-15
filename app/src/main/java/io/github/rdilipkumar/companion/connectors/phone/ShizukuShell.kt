@@ -19,7 +19,22 @@ import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuRemoteProcess
 
-enum class ShizukuState { NOT_INSTALLED, NOT_RUNNING, NEEDS_ALLOW, READY }
+/** [tellUser]: what the model passes on when a command can't run, and how the user fixes it. */
+enum class ShizukuState(val tellUser: String?) {
+  NOT_INSTALLED(
+    "Not done: this needs Shizuku, and it isn't installed. Tell the user you can't switch phone settings or close apps " +
+      "without it, and that they can install the free Shizuku app and start it to unlock this.",
+  ),
+  NOT_RUNNING(
+    "Not done: Shizuku is installed but isn't running. Tell the user you can't do this until they open the Shizuku app " +
+      "and start it, then ask you again.",
+  ),
+  NEEDS_ALLOW(
+    "Not done: Shizuku is running, but the user hasn't allowed Rodeai in it yet. Tell them to open Rodeai's Settings and " +
+      "tap Allow Rodeai under Shizuku, then ask you again.",
+  ),
+  READY(null),
+}
 
 data class ShellResult(val exitCode: Int, val output: String)
 
@@ -93,12 +108,7 @@ object ShizukuShell {
   }
 
   private suspend fun runOnce(context: Context, vararg command: String): ShellResult = withContext(Dispatchers.IO) {
-    when (state(context)) {
-      ShizukuState.NOT_INSTALLED -> throw ToolFailure("This needs the Shizuku app, which isn't installed. The user can set it up in Settings.")
-      ShizukuState.NOT_RUNNING -> throw ToolFailure("This needs Shizuku, which isn't running. The user can start it in the Shizuku app.")
-      ShizukuState.NEEDS_ALLOW -> throw ToolFailure("This needs Shizuku, and the user hasn't allowed Rodeai in it yet. They can do that in Settings.")
-      ShizukuState.READY -> Unit
-    }
+    state(context).tellUser?.let { throw ToolFailure(it) }
     val words = command.joinToString(" ")
     val process = start(arrayOf(*command))
     try {

@@ -16,13 +16,15 @@ private const val TAG = "Companion"
 
 class ShellConnector(private val runner: ShellRunner) : Connector {
   override val id = "shell"
-  override val title = "Shell (power feature)"
+  override val title = "Shell (Shizuku)"
   override val description =
-    "Off until you turn it on. Runs Android shell commands through Shizuku, with the same access as adb, for anything the " +
-      "other connectors can't do. Reading runs at once and changes are listed under the reply. Deleting, uninstalling, " +
+    "Runs Android shell commands through Shizuku, with the same access as adb, to switch settings and close apps in one " +
+      "step. Needs Shizuku set up. Reading runs at once and changes are listed under the reply. Deleting, uninstalling, " +
       "raw taps, calls and unknown commands ask you first. Turning off USB debugging, lock screen changes and factory " +
       "reset never run."
-  override val onByDefault = false
+  override val onByDefault = true
+
+  override suspend fun promptAddition(): String = ShellTools.GUIDE
 
   override val tools = listOf(
     Tool(ShellTools.run) { runner.run(ShellPolicy.split(it.text("command")), it.textOrNull("find")) },
@@ -42,7 +44,7 @@ class ShellRunner(private val context: Context, private val approvals: Approvals
     when (verdict.risk) {
       ShellRisk.BLOCKED -> throw ToolFailure("\"$shown\" never runs from the companion: ${verdict.reason}. The user can run it themselves in a shell app.")
       ShellRisk.DANGER -> {
-        if (!approvals.ask("Run \"$shown\"? ${verdict.reason.replaceFirstChar(Char::uppercase)}.", always = verdict.alwaysAsk, stepAside = command.first() == "input")) {
+        if (!approvals.ask("Run \"$shown\"? ${verdict.warning}", always = verdict.alwaysAsk, stepAside = command.first() == "input")) {
           throw ToolFailure("The user said no or didn't answer, so \"$shown\" didn't run.")
         }
         if (command.first() == "input") ScreenService.current.value?.waitForOtherAppInFront()

@@ -71,6 +71,8 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier,
   val askFirst by viewModel.settings.askFirst.collectAsStateWithLifecycle()
   val showTouches by viewModel.settings.showTouches.collectAsStateWithLifecycle()
   val keepReady by viewModel.settings.keepModelReady.collectAsStateWithLifecycle()
+  val restUntilCalled by viewModel.settings.restUntilCalled.collectAsStateWithLifecycle()
+  val workWhileLocked by viewModel.settings.workWhileLocked.collectAsStateWithLifecycle()
   var showInstructions by rememberSaveable { mutableStateOf(false) }
   val developerUnlocked by viewModel.settings.developerUnlocked.collectAsStateWithLifecycle()
   val customInstructions by viewModel.settings.customInstructions.collectAsStateWithLifecycle()
@@ -118,11 +120,11 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier,
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {
           SwitchRow(
-            name = "Ask before risky actions",
-            description = "Asks before sending, calling, deleting and taps in other apps. Anything that can't be undone always asks.",
-            checked = askFirst,
+            name = "Turbo",
+            description = "Acts right away instead of asking first. Uninstalling, deleting and anything else that can't be undone still asks.",
+            checked = !askFirst,
             enabled = true,
-            onChange = viewModel.settings::setAskFirst,
+            onChange = { turbo -> viewModel.settings.setAskFirst(!turbo) },
           )
           SwitchRow(
             name = "Show where it touches",
@@ -130,6 +132,26 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier,
             checked = showTouches,
             enabled = true,
             onChange = viewModel.settings::setShowTouches,
+          )
+        }
+      }
+
+      SectionTitle("Hands-free", "For Listen, with the screen off too.")
+      Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+          SwitchRow(
+            name = "Rest until called",
+            description = "Frees the model's memory after a quiet minute. Your wake phrase loads it again.",
+            checked = restUntilCalled,
+            enabled = true,
+            onChange = viewModel.settings::setRestUntilCalled,
+          )
+          SwitchRow(
+            name = "Work while locked",
+            description = "Music, volume, flashlight and switches like Do Not Disturb. Anyone nearby could use them.",
+            checked = workWhileLocked,
+            enabled = true,
+            onChange = viewModel.settings::setWorkWhileLocked,
           )
         }
       }
@@ -155,8 +177,8 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier,
       }
 
       SectionTitle(
-        "Screen control",
-        "Read the screen and tap, type and scroll in other apps.",
+        "Screen control (experimental)",
+        "Taps and types in other apps. It can still tap the wrong thing.",
       )
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -190,7 +212,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier,
 
       SectionTitle(
         "Shizuku",
-        "Optional. Gives the shell tool adb-level access, no root.",
+        "Recommended. Lets it switch settings and close apps in one step, no root.",
       )
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

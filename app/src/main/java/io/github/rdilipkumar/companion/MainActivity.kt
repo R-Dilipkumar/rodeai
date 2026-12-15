@@ -34,12 +34,12 @@ class MainActivity : ComponentActivity() {
 
   override fun onStart() {
     super.onStart()
-    (application as CompanionApp).panel.setAppInFront(true)
+    (application as CompanionApp).setAppInFront(true)
     if (viewModel.settings.keepModelReady.value) ModelReadyService.start(this)
   }
 
   override fun onStop() {
-    (application as CompanionApp).panel.setAppInFront(false)
+    (application as CompanionApp).setAppInFront(false)
     super.onStop()
   }
 
@@ -57,14 +57,17 @@ class MainActivity : ComponentActivity() {
     intent.getStringExtra("debug_prompt")?.let(viewModel::sendWhenReady)
     if (intent.getBooleanExtra("debug_stop", false)) viewModel.stop()
     if (intent.hasExtra("debug_mute")) viewModel.voice.testMute = intent.getBooleanExtra("debug_mute", false)
-    if (intent.hasExtra("debug_silence_mic")) viewModel.voice.testSilenceMic = intent.getBooleanExtra("debug_silence_mic", false)
+    if (intent.hasExtra("debug_silence_mic")) viewModel.voice.mic.testSilenceMic = intent.getBooleanExtra("debug_silence_mic", false)
     intent.getStringExtra("debug_voice_option")?.let(viewModel::chooseVoice)
     intent.getStringExtra("debug_listen_option")?.let(viewModel::chooseListen)
+    if (intent.hasExtra("debug_rest_after_ms")) viewModel.voice.testRestAfterMs = intent.getLongExtra("debug_rest_after_ms", 60_000)
+    if (intent.hasExtra("debug_rest")) viewModel.settings.setRestUntilCalled(intent.getBooleanExtra("debug_rest", false))
+    if (intent.hasExtra("debug_locked")) viewModel.settings.setWorkWhileLocked(intent.getBooleanExtra("debug_locked", false))
     if (intent.hasExtra("debug_pacing")) viewModel.setPacing(intent.getBooleanExtra("debug_pacing", true))
     if (intent.hasExtra("debug_sounds")) viewModel.setRealSounds(intent.getBooleanExtra("debug_sounds", true))
     if (intent.getBooleanExtra("debug_voice_start", false)) CompanionService.start(this)
     if (intent.getBooleanExtra("debug_voice_stop", false)) CompanionService.stop(this)
-    intent.getStringExtra("debug_wav")?.let(viewModel.voice::feedTestAudio)
+    intent.getStringExtra("debug_wav")?.let(viewModel.voice.mic::feedTestAudio)
     intent.getStringExtra("debug_connector")?.split(":")?.takeIf { it.size == 2 }?.let { (id, on) ->
       viewModel.setConnectorOn(id, on.toBooleanStrict())
     }

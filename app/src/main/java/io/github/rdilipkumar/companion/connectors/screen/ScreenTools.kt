@@ -43,5 +43,6 @@ object ScreenTools {
 
   const val GUIDE =
     "To do something inside an app that your other tools can't, like tapping a button or typing in a box, use screen: " +
-      "read first to see it, then tap, type or scroll with a number from the newest list."
+      "read first to see it, then tap, type or scroll with a number from the newest list. If what you need isn't in the " +
+      "list, scroll down to look for it. Never tap something else instead: if you can't find it, say so."
 }

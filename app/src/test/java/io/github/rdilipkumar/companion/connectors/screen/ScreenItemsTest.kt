@@ -74,7 +74,7 @@ class ScreenItemsTest {
     )
     val list = ScreenNode(scrollable = true, children = listOf(card))
     assertEquals(
-      "Screen now: Test\n1. list scrolls\n2. button \"Rain expected tonight\"\n3. button \"Share\"",
+      "Screen now: Test\n1. list scrolls\n2. button \"Rain expected tonight\"\n3. button \"Share\"\n(there may be more; scroll if what you need isn't here)",
       render(list),
     )
   }
@@ -130,6 +130,14 @@ class ScreenItemsTest {
     assertFalse(RiskyActions.isRiskyTap("Bookmarks"))
     assertTrue(RiskyActions.isSearchField("Search or type URL"))
     assertFalse(RiskyActions.isSearchField("To"))
+  }
+
+  @Test
+  fun switchesThatCutTheConnectionAskFirst() {
+    listOf("Aeroplane mode", "Airplane mode", "Flight mode", "Mobile data / On", "Mobile data,Phone signal full.", "Hotspot").forEach {
+      assertTrue(it, RiskyActions.asksFirst(it))
+    }
+    listOf("Do not disturb", "Bluetooth", "Wi-Fi / Off", "Torch").forEach { assertFalse(it, RiskyActions.asksFirst(it)) }
   }
 
   @Test

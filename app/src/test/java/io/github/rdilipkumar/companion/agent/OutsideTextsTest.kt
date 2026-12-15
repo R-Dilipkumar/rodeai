@@ -65,6 +65,8 @@ class OutsideTextsTest {
   fun shellCommandsThatHandDataToAnotherAppSendOut() {
     assertTrue(ShellPolicy.sendsOut("am broadcast -a x --es text hi"))
     assertTrue(ShellPolicy.sendsOut("cmd activity start -d https://x"))
+    assertFalse(ShellPolicy.sendsOut("am force-stop com.example.app"))
+    assertFalse(ShellPolicy.sendsOut("cmd activity force-stop com.example.app"))
     assertTrue(ShellPolicy.sendsOut("content insert --uri content://x"))
     assertTrue(ShellPolicy.sendsOut("sh -c anything"))
     assertFalse(ShellPolicy.sendsOut("content query --uri content://settings/system"))

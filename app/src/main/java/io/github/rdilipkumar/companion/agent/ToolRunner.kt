@@ -71,7 +71,8 @@ class ToolRunner(
     }
     val spec = tool.spec
     val risk = spec.riskOf(call.arguments)
-    if (phoneLocked() && (risk != Risk.READ || spec.outsideTextOf(call.arguments) != OutsideText.NONE)) {
+    val allowedLocked = settings.workWhileLocked.value && spec.worksLocked(call.arguments)
+    if (phoneLocked() && !allowedLocked && (risk != Risk.READ || spec.outsideTextOf(call.arguments) != OutsideText.NONE)) {
       // Locked, anyone in earshot could ask, so neither changes nor reading files, notes or the screen.
       Log.i(TAG, "Refused ${call.name}: the phone is locked")
       return refused("Error: the phone is locked, so ${call.name} didn't run. Ask the user to unlock the phone first.")

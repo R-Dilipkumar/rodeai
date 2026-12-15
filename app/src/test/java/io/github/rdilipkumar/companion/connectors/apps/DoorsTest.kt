@@ -77,6 +77,39 @@ class DoorsTest {
   }
 
   @Test
+  fun aSettingsPageNamedInASearchOpensDirectly() {
+    assertEquals("wifi", Doors.settingsPageNamed("com.android.settings", "wifi"))
+    assertEquals("bluetooth", Doors.settingsPageNamed("Settings", "Bluetooth settings"))
+    assertEquals("do_not_disturb", Doors.settingsPageNamed("Settings", "Do Not Disturb"))
+    assertEquals("do_not_disturb", Doors.settingsPage("settings:dnd"))
+    assertNull(Doors.settingsPageNamed("Settings", "font size"))
+    assertNull(Doors.settingsPageNamed("Keep", "wifi"))
+    assertNull(Doors.settingsPageNamed("Settings", null))
+  }
+
+  @Test
+  fun onlyTheMusicPointerWorksLocked() {
+    val worksLocked = AppsTools.doIt.worksLocked
+    assertTrue(worksLocked(mapOf("action" to "play", "app" to "Spotify")))
+    assertFalse(worksLocked(mapOf("action" to "play", "target" to "https://example.com/song")))
+    assertFalse(worksLocked(mapOf("target" to "Chrome")))
+    assertFalse(worksLocked(mapOf("action" to "send", "text" to "hi")))
+  }
+
+  @Test
+  fun musicGoesToThePhoneTool() {
+    assertEquals("do can't work the music. Call phone with action=media, value=play, app=Spotify.", Doors.musicHint("Play", "Spotify"))
+    assertEquals("do can't work the music. Call phone with action=media, value=pause.", Doors.musicHint("pause", null))
+    listOf("open", "view", "android.intent.action.SEND", null).forEach { assertNull(it.orEmpty(), Doors.musicHint(it, "Spotify")) }
+  }
+
+  @Test
+  fun closingIsAskedForInSeveralWords() {
+    listOf("close", "Close app", "force stop", "kill").forEach { assertTrue(it, Doors.asksToClose(it)) }
+    listOf("open", "view", null).forEach { assertFalse(it.orEmpty(), Doors.asksToClose(it)) }
+  }
+
+  @Test
   fun theQuestionSaysWhatWillHappen() {
     assertEquals("dial tel:123.", Doors.describe(mapOf("action" to "dial", "target" to "tel:123")))
     assertEquals("open Keep.", Doors.describe(mapOf("target" to "Keep")))

@@ -122,7 +122,7 @@ The few tools written in code that everything else is built from. Folded away by
 | `files` | List, read, write and delete files (off until you switch it on) |
 | `notes` | Search your notes, save or forget a fact |
 | `save_tool` | Saves steps that worked as one of your tools |
-| `shell` | One Android shell command (off until you switch it on; needs Shizuku) |
+| `shell` | One Android shell command (needs Shizuku) |
 
 ---
 
@@ -160,8 +160,17 @@ Colours come from each theme's published palette. **Text size** (small, medium, 
 
 ### Safety and openness
 
-- **Ask before risky actions** (on by default): asks before sending, paying, calling, raw taps and changing apps. Turn it off to let it act right away when you ask; every action still shows under the reply and in the Log. Even with this off it always asks before anything that can't be undone (deleting files or app data, uninstalling, unknown shell commands) and before sending anything out after it read the screen, a file or a note. See [Safety rules](#safety-rules).
+- **Turbo** (off by default): normally it asks before sending, paying, calling, raw taps and changing apps. Turn Turbo on to let it act right away when you ask; every action still shows under the reply and in the Log. Even with Turbo on it always asks before anything that can't be undone (deleting files or app data, uninstalling, unknown shell commands) and before sending anything out after it read the screen, a file or a note. See [Safety rules](#safety-rules).
 - **Show where it touches** (on): draws a fading ring wherever it taps or types in another app. Needs screen control.
+
+### Hands-free
+
+Both are off at first. They work with **Listen**, which you tap once with the app open; after that it keeps listening with the screen off. It can't listen when the phone is switched off.
+
+- **Rest until called**: after a quiet minute with the app closed, the model and voices are freed and only the wake word stays on. Say your wake phrase and it says "Initializing", loads everything, then asks what you need. You can also say it all at once: "Hey Jarvis, pause the music". When the job is done it rests again. If "Keep the model ready" is on, it doesn't rest.
+- **Work while locked**: lets it change music, volume, the flashlight, Do Not Disturb, dark mode, silent mode and Bluetooth, and turn Wi-Fi on, while the phone is locked. Anyone near the phone could ask for these. Opening apps, messages, files and everything else still wait until you unlock.
+
+When a spoken request was something to do and it worked, it only says "Done". The chat keeps the full reply.
 
 ### Speed
 
@@ -220,7 +229,7 @@ Search uses a keyword index (SQLite FTS5) kept in the app's own storage.
 
 ## Safety rules
 
-- **Asks first** before risky steps (sending, paying, deleting, uninstalling, calling, raw taps, unknown shell commands), unless you turned asking off; then it still asks before anything that can't be undone.
+- **Asks first** before risky steps (sending, paying, deleting, uninstalling, calling, raw taps, unknown shell commands), unless Turbo is on; then it still asks before anything that can't be undone.
 - **Per tool:** any of your tools can be switched off or set to ask first.
 - **Never runs**, whatever the model or you say: turning off USB debugging (it would cut off Shizuku), changing the lock screen, factory reset, removing or disabling core system apps, `kill`.
 - **Shell rules:** one command at a time, no pipes, `;`, `&&` or `$`, long output shortened. The rules live in [`ShellPolicy.kt`](../app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt) and are covered by unit tests.
