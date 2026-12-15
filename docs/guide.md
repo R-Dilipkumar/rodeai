@@ -86,7 +86,7 @@ Each line lets the chat (and your tools) reach more of the phone. Set up only wh
 |---|---|---|
 | Contacts and calendar | `read_data`: find people by name, read events | Android permission |
 | Files | `files`: list, read and write your storage | All files access |
-| Screen control | `screen` and `phone_button`: read the screen, tap, type, scroll, press back or home | Android accessibility service |
+| Screen control | `screen` and `phone_button`: read the screen, tap, type, scroll, press back or home, open quick settings | Android accessibility service |
 | Shell (Shizuku) | `shell`: Android shell commands with adb-level access | the [Shizuku](https://github.com/RikkaApps/Shizuku) app |
 | Termux | your tools that run bash, Python or curl in [Termux](https://f-droid.org/packages/com.termux/) | Termux permission and `allow-external-apps = true` |
 
@@ -119,7 +119,7 @@ The few tools written in code that everything else is built from. Folded away by
 | `screen` | Reads the screen as a numbered list; taps, types and scrolls by number |
 | `phone_button` | Back, home, recent apps, notifications, quick settings, lock screen, screenshot |
 | `phone` | Time and date, phone status (battery, internet, Wi-Fi…), volume, flashlight, music |
-| `files` | List, read, write and delete files |
+| `files` | List, read, write and delete files (off until you switch it on) |
 | `notes` | Search your notes, save or forget a fact |
 | `save_tool` | Saves steps that worked as one of your tools |
 | `shell` | One Android shell command (off until you switch it on; needs Shizuku) |
@@ -177,7 +177,7 @@ Lets it read the screen and tap, type and scroll in other apps, and shows the fl
 
 ### Shizuku
 
-[Shizuku](https://github.com/RikkaApps/Shizuku) is a free app that gives apps you approve the same access a computer has over USB debugging (adb), with no root. Here it powers the `shell` tool and tools the chat makes with it: switching Wi-Fi or Do Not Disturb, closing apps, reading any setting.
+[Shizuku](https://github.com/RikkaApps/Shizuku) is a free app that gives apps you approve the same access a computer has over USB debugging (adb), with no root. It's optional. Here it powers the `shell` tool and tools the chat makes with it, so switching Wi-Fi or Do Not Disturb or closing an app takes one command. Screen control can reach the same switches without Shizuku, by tapping them.
 
 - Install it, start it with Wireless debugging (or USB), then tap **Allow Rodeai** here and Allow in Shizuku's question.
 - It stops when the phone restarts; open it and start it again.
@@ -224,5 +224,5 @@ Search uses a keyword index (SQLite FTS5) kept in the app's own storage.
 - **Per tool:** any of your tools can be switched off or set to ask first.
 - **Never runs**, whatever the model or you say: turning off USB debugging (it would cut off Shizuku), changing the lock screen, factory reset, removing or disabling core system apps, `kill`.
 - **Shell rules:** one command at a time, no pipes, `;`, `&&` or `$`, long output shortened. The rules live in [`ShellPolicy.kt`](../app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt) and are covered by unit tests.
-- **Locked phone:** only tools that just read run.
+- **Locked phone:** only harmless look-ups run, like the time or battery. No changes, and no reading files, notes or the screen.
 - **After reading outside text** (the screen, a file, a note), sending anything out asks first, so text it read can't quietly steer it into sending your data.

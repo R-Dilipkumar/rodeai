@@ -86,7 +86,7 @@ text_contact: Sends a text message to a contact by name.
 A few rules keep it honest:
 
 - It can only save steps that **already worked** in the same chat. `save_tool` checks.
-- A new tool **asks you before its first run**.
+- A new tool **asks you before it runs**, until you pick *Always allow*.
 - Every tool it made is in the **Tools** tab in plain words. You can switch it off, edit it, try it or delete it.
 - You can also write a tool by hand, or describe one and let the chat build it. A step can be another saved tool, so tools can build on tools.
 
@@ -94,22 +94,38 @@ A few rules keep it honest:
 
 ## What it can control
 
-Most of it needs nothing extra. The more it can reach, the more tools it can make.
+**Most of it works without Shizuku, a computer or root.** The more it can reach, the more tools it can make.
 
-| With | The blocks can |
-|---|---|
-| **Nothing extra** | Open apps, links, web searches, maps and settings pages; dial a number or open a text with the words filled in; send text to apps (like a note to Keep); read the time and phone status; change the volume, control music, switch the flashlight; remember facts about you and recall earlier chats |
-| **A one-time Android permission** | Find people in your contacts, read your calendar, read and write your files |
-| **Screen control** (not tested by me yet) | Read what's on screen; tap, type and scroll in any app; press back or home; open notifications |
-| **Shizuku** | Run Android shell commands, like switching Wi-Fi or Do Not Disturb, or closing an app |
+**With nothing extra, it can:**
 
-A lot of what a phone can do is buried deep in menus. `do` can open a settings page directly, like Developer options, Wi-Fi or Bluetooth, instead of you digging for it. With screen control it can go through an app's menus for you, tapping and typing by number. (Screen control: not tested by me yet.)
+- Open apps, links, web searches and maps
+- Jump straight to a settings page, like Wi-Fi, Bluetooth or Developer options
+- Set a timer in your Clock app
+- Dial a number or open a text with the words filled in
+- Send text to other apps, like a note to Keep
+- Change the volume, control music, switch the flashlight
+- Check the time, battery, storage, and whether Wi-Fi, Bluetooth or Do Not Disturb is on
+- Remember facts about you and recall earlier chats
 
-### Going deeper with Shizuku (optional)
+**With a one-time Android permission:**
 
-Some toggles aren't open to normal apps at all. Usually that means a computer, a cable and `adb shell`. This is one of my favourite parts:
+- Find people in your contacts and read your calendar
+- Read and write your files (also switch on `files` in the Tools tab)
 
-- **Toggles normal apps can't reach.** The `shell` tool runs Android shell commands with the same access a computer gets over USB debugging, without root. That means things like switching Wi-Fi or Do Not Disturb, reading any system setting, or closing an app.
+**With screen control** (a switch in Android's accessibility settings):
+
+- Read the screen, then tap, type and scroll in other apps
+- Press back, home or recent apps, lock the screen, take a screenshot
+- Pull down quick settings and tap what's there, so it can switch **Wi-Fi** or **Do Not Disturb**
+- Close an app with Force stop on its settings page
+
+> **How far screen control is tested:** on an Android 16 emulator with no Shizuku running, its tools switched Wi-Fi and Do Not Disturb off and on and force-stopped an app, when I ran them one step at a time. Asked in plain words, the smaller test model (an uncensored Gemma 4 E2B) didn't finish the job by itself. I haven't tried these with Gemma 4 E4B or on my phone yet.
+
+### Going further with Shizuku (optional)
+
+Screen control gets there by tapping, like you would. Shizuku skips the taps. This is one of my favourite parts:
+
+- **One command instead of several taps.** The `shell` tool runs Android shell commands with the same access a computer gets over USB debugging, without root. Switching Wi-Fi or Do Not Disturb or closing an app becomes one step, and it can read system settings that have no button.
 - **Then keep it.** A shell command that worked can be saved as a step in a tool like any other block, so a buried toggle becomes one ask.
 
 The `shell` tool is off until you switch it on, and it runs through [Shizuku](https://github.com/RikkaApps/Shizuku), a free app you start with Android's own Wireless debugging (or USB). [The guide](docs/guide.md#shizuku) has the steps.
@@ -136,12 +152,12 @@ Turn on Developer options in Settings and you can see and edit the exact instruc
 **You'll need** an Android 12+ phone with an arm64 chip and about 8 GB of memory or more (the model uses about 6 GB while loaded).
 
 **Optional, for more power:**
-- **Screen control** (Settings): read the screen, tap and type in other apps, and a floating chat bubble. I haven't tested this part myself yet.
+- **Screen control** (Settings): read the screen, tap and type in other apps, and a floating chat bubble. No Shizuku needed. ([How far it's tested](#what-it-can-control))
 - **[Shizuku](https://github.com/RikkaApps/Shizuku)** (Settings): adb-level access with no root, for the shell tool.
 
 ## What it can't do yet
 
-- It doesn't send messages or place calls by itself. It opens the dialer or the message with everything filled in, and you tap.
+- It doesn't send messages or place calls by itself. It opens the dialer or the message with everything filled in, and you tap. If it's about to tap Send or Call itself with screen control, it asks you first.
 - It doesn't see pictures. It reads the screen as text, which small models handle better.
 - It isn't fast. Simple requests take about 5 to 15 seconds; jobs in other apps take longer.
 - While it works on a request it shows a "Rodeai is working on your request" notification. Without it, Android slows the app right down when a step opens another app.
@@ -174,7 +190,7 @@ Think of Rodeai as a shell. I built the building blocks. The tools I haven't bui
 
 A few choices I made along the way:
 
-- **Fewer built-in tools, not more.** A small model on a phone picks better from a short list. The ten-block version scores the same 91% on my tool test as an older 35-tool version, with about 40% fewer instructions (2,452 tokens vs 4,034).
+- **Fewer built-in tools, not more.** A small model on a phone picks better from a short list. When I cut 35 tools down to ten, the score on my tool test stayed at 91%, with about 40% fewer instructions (2,452 tokens vs 4,034). It's 89% after later prompt changes.
 - **It learns your phone.** The tools it makes are for the apps you have and the things you ask for.
 - **Private.** The model runs on the phone. The internet is only used to download it. No accounts, no analytics.
 - **Nothing hidden.** Every step shows under the reply, and the Log keeps every action with its before and after.
@@ -189,7 +205,7 @@ Some of my favourite bits are small, so here they are in one place.
 
 - **It writes itself an example.** When `look_inside` reads an app's manifest, it also hands the model a filled-in call for that app's most useful action, like `do action=… target=… app=…`, so a small model sees the exact shape before it tries ([`AppDoors.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/apps/AppDoors.kt)).
 - **A tool can be a script.** Besides steps, a saved tool can be one link, one Android intent, one shell command or one [Termux](https://f-droid.org/packages/com.termux/) command, so bash, Python or curl on your phone can become a tool the model calls. (Termux tools: not tested by me yet.)
-- **There's an undo for settings.** Every Android setting it changes is logged with the value before and after, and **Put back** in the Log restores the old one.
+- **There's an undo for settings.** Every Android setting it changes with a `settings` shell command is logged with the value before and after, and **Put back** in the Log restores the old one.
 - **It can sigh and laugh.** With a Supertonic voice and *Real sounds* on, the model is told it may write `<sigh>`, `<laugh>` or `<breath>`, and the voice makes the real sound; other voices don't get that hint. A mood tag like `[sad]` slows and softens the voice, but the model isn't asked for one: asking made it pick tools worse in my test (82% vs 89%).
 - **The wake phrase learns your voice.** Say your own phrase three times and it tunes itself to how you say it. On my test audio the default caught 32 of 36 clips with no false alarms in 44 minutes.
 - **It tunes itself to your phone.** While reading, it now and then times 4 against 8 CPU threads and keeps the faster, because phones change speed when they get warm. It also keeps itself under HyperOS's memory limit so the system doesn't kill it.
@@ -274,7 +290,7 @@ A small model on a phone is slow to read, so a few things are there just for spe
 
 - **Risk levels.** Every tool says whether a call reads, changes or is dangerous ([`ToolSpec.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/tools/ToolSpec.kt)). Risky ones ask you, and anything permanent always asks, even with asking turned off.
 - **Prompt injection.** Text from the screen, a file or a command could carry instructions. Once the model has read any of it, every call that could send data out asks you first. That outside text is also wrapped so it can't turn into the model's control tokens.
-- **Locked phone.** Only reading tools run, so nobody in earshot can make it act.
+- **Locked phone.** Only harmless look-ups run, like the time or battery. It won't change anything or read your files, notes or screen, so nobody in earshot can make it.
 - **Shell rules in code.** One command at a time, no pipes or `;`, and a list that never runs ([`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt)), covered by unit tests.
 
 ## The part that took the longest: tool calls
@@ -346,10 +362,10 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 ### Tested so far
 
 - **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, the time, finding and opening apps, timers in the Clock app, saying no to a tool, making a new tool end to end, recalling an earlier chat in a new one, the screens and themes, in the debug build. The v0.2.1 release build: the model loads and a timer request works, with the ask-first question. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
-- **Emulator** (Android 16, Gemma 4 E2B): the v0.2.2 release build loads the model and answers a battery question. In the debug build: a battery question, opening Clock, and the ask-before-sending checks: reading a file and then writing it, the same inside a saved tool, and a saved tool that mails a file's text. Each asked first, and saying no gave "I didn't do it".
+- **Emulator** (Android 16, Gemma 4 E2B): the v0.2.2 release build loads the model and answers a battery question. In the debug build: a battery question, opening Clock, and the ask-before-sending checks: reading a file and then writing it, the same inside a saved tool, and a saved tool that mails a file's text. Each asked first, and saying no gave "I didn't do it". Screen control's own tools, run one step at a time without Shizuku: Wi-Fi and Do Not Disturb off and on, and force-stopping an app. Asked in plain words, E2B didn't finish the Do Not Disturb or Wi-Fi job by itself.
 - **PC tool test** (an uncensored build of Gemma 4 E4B, 56 one-line requests): 89% right with 10 tools and 2,518 tokens of instructions (91% before the v0.2.1 prompt changes). Multi-step jobs on a made-up phone: 7 of 9. It saved new tools for texting and calling a contact, and used a saved one in a later job. Reports are in [`bench/results`](bench/results).
 - **Unit tests:** 219 in `app/src/test`.
-- **Not tested yet:** alarms (they'd leave an alarm on my phone); screen control and the floating bubble; Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
+- **Not tested yet:** alarms (they'd leave an alarm on my phone); screen control on my phone with this version, or through E4B; the floating bubble; Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
 
 ### Privacy
 
