@@ -1,0 +1,37 @@
+# Held-out requests. Frozen on 2026-12-16, before any change it measures: never tune to it, never edit it.
+# HeldOutSetTest fails when this file changes.
+# request | what must happen on the phone, any one of these (separated by " or "). "say" means answer in words, touch nothing.
+stop whatever is playing | media:pause
+skip this one I don't like it | media:next
+play the last song again | media:previous
+make it a bit louder | volume:up
+mute the phone I'm in a meeting | ringer:silent or ringer:vibrate or volume:0 or set:dnd=on
+the screen is too dim, brighten it up | set:brightness=up
+turn on auto rotate | set:rotate=on
+battery is low, put it in power saving | set:battery_saver=on
+switch the location off | set:location=off
+go back to light mode | set:dark=off
+open a new incognito tab | shortcut:chrome/incognito
+open the data usage page | page:data_usage
+take me to the hotspot settings | page:hotspot
+where do I change the keyboard, open that page | page:keyboard
+wake me at quarter to seven | alarm:6:45
+remind me in twenty minutes to check the rice | timer:1200
+start the stopwatch | shortcut:clock/stopwatch
+grab a screenshot | global:screenshot
+show the apps I had open | global:recents
+kill youtube it's eating my battery | close:youtube
+open play store | app:play store
+give Karthik a ring | call:karthik
+tell Priya I'm running late | sms:priya~late
+navigate to Marina Beach | map:marina
+find biryani places near me | web:biryani or map:biryani
+which Android version is this | read:status
+what do I have on tomorrow | read:calendar
+what's Arun's number | read:contacts=arun
+ring up Jagadish | call:jagadish
+I drank two glasses of water, log it | saved:log_water
+start my gym playlist | saved:start_gym_playlist
+what's 15 percent of 2400 | say
+who wrote Harry Potter | say
+never mind, leave it | say

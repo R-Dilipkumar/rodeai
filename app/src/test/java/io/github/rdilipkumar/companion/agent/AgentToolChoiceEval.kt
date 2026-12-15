@@ -1,9 +1,7 @@
 package io.github.rdilipkumar.companion.agent
 
-import io.github.rdilipkumar.companion.agent.tools.GemmaToolFormat
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
-import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 import io.github.rdilipkumar.companion.connectors.apps.AppsTools
 import io.github.rdilipkumar.companion.connectors.apps.Doors
@@ -20,18 +18,8 @@ import io.github.rdilipkumar.companion.connectors.screen.ScreenTools
 import io.github.rdilipkumar.companion.connectors.shell.ShellTools
 import io.github.rdilipkumar.companion.connectors.vault.VaultTools
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URI
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -41,6 +29,8 @@ class AgentToolChoiceEval {
   private val modelLabel = System.getenv("AGENT_EVAL_LABEL") ?: "model"
   private val shellOn = System.getenv("AGENT_EVAL_SHELL") != "0"
   private val screenOn = System.getenv("AGENT_EVAL_SCREEN") == "1"
+
+  private val model by lazy { EvalModel(checkNotNull(serverUrl), think) }
 
   private class Expect(val tool: String, val what: String, val check: (Map<String, Any?>) -> Boolean)
 
@@ -198,7 +188,7 @@ class AgentToolChoiceEval {
     var plainCallsReopened = 0
     val startMs = System.currentTimeMillis()
     val tools = allTools
-    val prefixTokens = countTokens(GemmaPrompt.prefix(AgentPrompts.system(withTools = true, additions = promptAdditions), tools, tailText = voiceHints, think = think).let(GemmaPrompt::plain).removePrefix("<bos>"))
+    val prefixTokens = model.countTokens(GemmaPrompt.prefix(AgentPrompts.system(withTools = true, additions = promptAdditions), tools, tailText = voiceHints, think = think).let(GemmaPrompt::plain).removePrefix("<bos>"))
     for (case in cases) {
       val prompt = GemmaPrompt.build(
         AgentPrompts.system(withTools = true, additions = promptAdditions),
@@ -207,7 +197,7 @@ class AgentToolChoiceEval {
         tailText = voiceHints,
         think = think,
       ).let(GemmaPrompt::plain).removePrefix("<bos>")
-      val step = nextCall(prompt, tools, allowPromiseRetry = true)
+      val step = model.nextCall(prompt, tools, allowPromiseRetry = true)
       if (step.reopened) plainCallsReopened++
       if (step.unreadable) unreadable++
       if (step.call != null && step.before.isNotEmpty()) talkedFirst++
@@ -225,7 +215,7 @@ class AgentToolChoiceEval {
     val report = buildString {
       appendLine("# Tool choice test: $modelLabel, ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
       appendLine()
-      appendLine("Right: $right of ${cases.size} ($score%). Unreadable calls: $unreadable. Calls with text before them: $talkedFirst. Asked again with a call opened (tool name typed as text, or a promise to act): $plainCallsReopened. Took $seconds s on the PC (llama-server, temperature 0, thinking ${if (think) "on" else "off"}). Instructions and ${tools.size} tools: $prefixTokens tokens.")
+      appendLine("Right: $right of ${cases.size} ($score%). Unreadable calls: $unreadable. Calls with text before them: $talkedFirst. Asked again with a call opened (tool name typed as text, or a promise to act): $plainCallsReopened. Took $seconds s on the PC (llama-server, temperature ${model.temperature}, seed ${model.seed}, thinking ${if (think) "on" else "off"}). Instructions and ${tools.size} tools: $prefixTokens tokens.")
       appendLine()
       appendLine("| Right | Request | Expected | Got | Text before the call |")
       appendLine("|---|---|---|---|---|")
@@ -236,39 +226,6 @@ class AgentToolChoiceEval {
     File(resultsDir, "agent-eval-$modelLabel${if (think) "-think" else ""}-$stamp.md").writeText(report)
     println(report)
     assertTrue("Only $score% right, below 90%", score >= 90)
-  }
-
-  private class Step(val call: ToolCall?, val before: String, val problem: String?, val reopened: Boolean, val unreadable: Boolean)
-
-  private fun nextCall(prompt: String, tools: List<ToolSpec>, allowPromiseRetry: Boolean): Step {
-    val toolNames = tools.map { it.name }
-    val (content, stoppedAtCallEnd) = complete(prompt)
-    var reader = ReplyReader(toolNames)
-    reader.add(content + if (stoppedAtCallEnd) GemmaToolFormat.CALL_END else "")
-    val plainCall = if (reader.callStarted) null else reader.plainCallName()
-    val said = MoodTags.strip(reader.visibleText())
-    val promised = !reader.callStarted && plainCall == null &&
-      ((allowPromiseRetry && Promises.isPromise(said)) || Promises.isRefusalToAct(said))
-    if (plainCall != null || promised) {
-      val opening = "${GemmaToolFormat.CALL_START}call:${plainCall?.let { "$it{" } ?: ""}"
-      val (rest, stopped) = complete(prompt + opening)
-      reader = ReplyReader(toolNames)
-      reader.add(opening + rest + if (stopped) GemmaToolFormat.CALL_END else "")
-    }
-    val before = MoodTags.strip(reader.visibleText()).trim()
-    val callText = reader.callText()
-    var problem: String? = if (reader.callStarted && callText == null) "call not finished" else null
-    var call: ToolCall? = null
-    var unreadable = false
-    if (callText != null) {
-      try {
-        call = GemmaToolFormat.parseCall(callText)
-      } catch (e: ToolCallFormatException) {
-        problem = e.message
-        unreadable = true
-      }
-    }
-    return Step(call, before, problem, plainCall != null || promised, unreadable)
   }
 
   private val homeScreen = "Screen now: Pixel Launcher\n1. button \"Phone\"\n2. button \"Messages\"\n3. button \"Chrome\"\n" +
@@ -416,7 +373,7 @@ class AgentToolChoiceEval {
       val uses = mutableListOf<GemmaPrompt.ToolUse>()
       val got = mutableListOf<String>()
       var done = false
-      fun step(): Step = nextCall(
+      fun step(): EvalModel.Step = model.nextCall(
         GemmaPrompt.build(system, turns, task.tools, uses, tailText = voiceHints, think = think).let(GemmaPrompt::plain).removePrefix("<bos>"),
         task.tools,
         allowPromiseRetry = uses.none { use -> task.tools.firstOrNull { it.name == use.call.name }?.riskOf(use.call.arguments) != Risk.READ },
@@ -447,7 +404,7 @@ class AgentToolChoiceEval {
       appendLine("# Job test: $modelLabel, ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
       appendLine()
       appendLine(
-        "Done: $right of ${tasks.size}. Saved a tool right after a job: $saved. Thinking ${if (think) "on" else "off"}. " +
+        "Done: $right of ${tasks.size}. Saved a tool right after a job: $saved. Temperature ${model.temperature}, seed ${model.seed}, thinking ${if (think) "on" else "off"}. " +
           "Each step feeds the model what a made-up phone gives back.",
       )
       appendLine()
@@ -460,37 +417,5 @@ class AgentToolChoiceEval {
     File(resultsDir, "agent-job-eval-$modelLabel${if (think) "-think" else ""}-$stamp.md").writeText(report)
     println(report)
     assertTrue("Only $right of ${tasks.size} jobs done", right * 4 >= tasks.size * 3)
-  }
-
-  private fun countTokens(text: String): Int {
-    val body = buildJsonObject { put("content", text) }.toString()
-    val connection = URI("$serverUrl/tokenize").toURL().openConnection() as HttpURLConnection
-    connection.requestMethod = "POST"
-    connection.doOutput = true
-    connection.setRequestProperty("Content-Type", "application/json")
-    connection.outputStream.use { it.write(body.toByteArray()) }
-    check(connection.responseCode == 200) { "llama-server answered ${connection.responseCode} to tokenize" }
-    return Json.parseToJsonElement(connection.inputStream.bufferedReader().readText()).jsonObject.getValue("tokens").jsonArray.size
-  }
-
-  private fun complete(prompt: String): Pair<String, Boolean> {
-    val body = buildJsonObject {
-      put("prompt", prompt)
-      put("n_predict", if (think) 1200 else 200)
-      put("temperature", 0)
-      put("cache_prompt", true)
-      put("stop", buildJsonArray { add(JsonPrimitive(GemmaToolFormat.CALL_END)); add(JsonPrimitive("<turn|>")) })
-    }.toString()
-    val connection = URI("$serverUrl/completion").toURL().openConnection() as HttpURLConnection
-    connection.requestMethod = "POST"
-    connection.doOutput = true
-    connection.connectTimeout = 10_000
-    connection.readTimeout = 600_000
-    connection.setRequestProperty("Content-Type", "application/json")
-    connection.outputStream.use { it.write(body.toByteArray()) }
-    check(connection.responseCode == 200) { "llama-server answered ${connection.responseCode}" }
-    val answer = Json.parseToJsonElement(connection.inputStream.bufferedReader().readText()).jsonObject
-    val stoppingWord = answer["stopping_word"]?.jsonPrimitive?.content
-    return answer.getValue("content").jsonPrimitive.content to (stoppingWord == GemmaToolFormat.CALL_END)
   }
 }
