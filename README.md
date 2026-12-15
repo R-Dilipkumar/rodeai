@@ -1,25 +1,53 @@
-# Rodeai
+<div align="center">
 
 <img src="docs/logo.png" alt="Rodeai logo: a phone inside a horseshoe" width="96">
 
-### A local, privacy-first AI agent for Android that makes its own tools. It runs offline on your phone with zero data egress.
+# Rodeai
 
-Most phone assistants come with a fixed list of things they can do. If nobody built it in, they can't do it.
+### Ask your phone for something it can't do yet. It builds the tool itself.
 
-I wanted something different. Rodeai starts with ten small building blocks, and when you ask for something none of them covers, it tries to work it out on your phone. It finds the app, reads what that app accepts, looks up what it needs and gives it a go. If that works, it saves the steps as a new tool. The next time you ask, it's one step.
+Most tools are made by people. Here, the LLM makes them.<br>
+It's the brain, Rodeai is the hands, and both live on your Android phone.
 
-The model runs on the phone itself. No cloud, no account, no root.
+**No internet · No cloud · No account · No root**
+
+[![Download the APK](https://img.shields.io/github/v/release/R-Dilipkumar/rodeai?label=Download%20APK&style=for-the-badge&color=1E7A4C)](https://github.com/R-Dilipkumar/rodeai/releases/latest)
+
+![Tools: made on your phone](https://img.shields.io/badge/tools-made%20on%20your%20phone-E4572E)
+![LLM: bring your own GGUF](https://img.shields.io/badge/LLM-bring%20your%20own%20GGUF-5B5BD6)
+![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
+<img src="docs/demo.gif" alt="Screen recording: asked for a timer tool, Rodeai finds the Clock app, looks inside it, starts a real timer, and saves set_timer_clock_app as a new tool" width="280">
+
+<sub>Recorded on my phone. It got two steps wrong, read the errors and fixed them itself.<br>The real run took about five and a half minutes. Step 3 is sped up 8x, and the clip is trimmed.</sub>
+
+</div>
+
+```
+Fixed list   ask → not on it → stuck
+
+Rodeai       ask → combine actions
+                 → worked? save as a tool
+                 → next time, one step
+```
+
+## Why it's different
+
+- 🛠️ **It makes its own tools.** It starts with ten small actions, like find an app, look inside it, open, look up, tap and type. Ask for something bigger and the LLM puts them together.
+- 🔍 **It looks inside your apps.** It reads what an app accepts from other apps, then tries it. So it can use apps nobody wrote code for.
+- ✅ **It only saves what worked.** A step that hasn't run can't go into a tool. Every tool is plain steps you can read, edit, switch off or delete.
+- 🧠 **You pick the brain.** Add any GGUF chat model your phone can hold. Swap it later and your tools stay. ([What I've tested](#bring-your-own-llm))
+- ✈️ **It doesn't need internet.** Once the model is downloaded, the thinking happens on the phone. Your chats don't go to a server.
+- ✋ **You hold the reins.** Risky steps ask you first, some things never run, and the Log shows every step.
 
 > **Status:** early. It works, but a lot is still missing and most of it is still being tested. Details are in [Tested so far](#tested-so-far).
 
-[![Download](https://img.shields.io/github/v/release/R-Dilipkumar/offline-android-harness?label=download&color=1E7A4C)](https://github.com/R-Dilipkumar/offline-android-harness/releases/latest)
-![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
-![Runs offline](https://img.shields.io/badge/runs-100%25%20offline-1E7A4C)
-![Privacy-first](https://img.shields.io/badge/privacy--first-zero%20data%20egress-1E7A4C)
-![llama.cpp](https://img.shields.io/badge/llama.cpp-b12020-blue)
+### There are other phone agents. Why this one?
 
-## Watch it learn a tool
+There are some great ones. Most of the ones I looked at send the thinking to a cloud model, or come with dozens of tools somebody already built. I wanted to try the opposite: a short list of small actions, a model that stays on the phone, and tools that grow out of what you ask for. It's slower than the cloud, but it's yours.
+
+## Watch it make a tool
 
 Some things are already built in. "Turn on the flashlight" is one step, straight away.
 
@@ -43,9 +71,9 @@ text_contact: Sends a text message to a contact by name.
 
 `{name}` and `{message}` are filled in each time, and `{step1}` is whatever step 1 found. That's all a tool is: plain steps you can read, change and reuse. From now on, texting anyone is one call: `text_contact name=… message=…`.
 
-> To be clear about where this ran: this is from my PC test, with Gemma 4 E4B (the model the app uses) and a made-up phone answering each step. On my phone I've made a timer tool the same way, end to end: it found the Clock app, tried the timer, saved `set_timer_clock_app`, and later requests used it.
+> To be clear about where this ran: this is from my PC test, with an uncensored build of Gemma 4 E4B (the app downloads the standard one) and a made-up phone answering each step. On my phone I've made a timer tool the same way, end to end: it found the Clock app, tried the timer, saved `set_timer_clock_app`, and later requests used it.
 
-## How it learns
+## How it makes a tool
 
 | Step | Block | What it does |
 |---|---|---|
@@ -64,17 +92,85 @@ A few rules keep it honest:
 
 <img src="docs/screenshots/v0.2/tools.png" alt="The Tools tab: what the app can reach on this phone, and tools the chat made" width="250">
 
+## What it can control
+
+Most of it needs nothing extra. The more it can reach, the more tools it can make.
+
+| With | The blocks can |
+|---|---|
+| **Nothing extra** | Open apps, links, web searches, maps and settings pages; dial a number or open a text with the words filled in; send text to apps (like a note to Keep); read the time and phone status; change the volume, control music, switch the flashlight; remember facts about you and recall earlier chats |
+| **A one-time Android permission** | Find people in your contacts, read your calendar, read and write your files |
+| **Screen control** (not tested by me yet) | Read what's on screen; tap, type and scroll in any app; press back or home; open notifications |
+| **Shizuku** | Run Android shell commands, like switching Wi-Fi or Do Not Disturb, or closing an app |
+
+A lot of what a phone can do is buried deep in menus. `do` can open a settings page directly, like Developer options, Wi-Fi or Bluetooth, instead of you digging for it. With screen control it can go through an app's menus for you, tapping and typing by number. (Screen control: not tested by me yet.)
+
+### Going deeper with Shizuku (optional)
+
+Some toggles aren't open to normal apps at all. Usually that means a computer, a cable and `adb shell`. This is one of my favourite parts:
+
+- **Toggles normal apps can't reach.** The `shell` tool runs Android shell commands with the same access a computer gets over USB debugging, without root. That means things like switching Wi-Fi or Do Not Disturb, reading any system setting, or closing an app.
+- **Then keep it.** A shell command that worked can be saved as a step in a tool like any other block, so a buried toggle becomes one ask.
+
+The `shell` tool is off until you switch it on, and it runs through [Shizuku](https://github.com/RikkaApps/Shizuku), a free app you start with Android's own Wireless debugging (or USB). [The guide](docs/guide.md#shizuku) has the steps.
+
+Every shell command is checked first ([`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt)): read-only ones just run, risky ones ask you first, and things like a factory reset, turning off USB debugging, changing the lock screen or removing apps the phone needs never run.
+
+## Bring your own LLM
+
+The harness is the part that stays: the loop, the building blocks, the safety checks and the tools you've collected. The LLM is the part you swap. Saved tools are plain JSON, separate from the model, so they're still there when you change it.
+
+- **What fits:** any GGUF chat model with its own chat template (Qwen, Llama, Mistral, Phi, Gemma…). Add the file in **Models**, and the harness talks to it in its own format.
+- **What doesn't:** cloud models. There's no API key box. The model has to run on the phone, so the phone has to be strong enough for it.
+- **What I've really tested:** Gemma 4 E4B, the one the app offers to download. Qwen3 0.6B loaded and called tools on my phone, but models under about 2B pick tools poorly.
+- **Gemma 4 gets extra help:** some of the [tool-call fixes](#the-part-that-took-the-longest-tool-calls), the fast start and *Think before acting* are made for its format. Other models go without those.
+
+Turn on Developer options in Settings and you can see and edit the exact instructions the model gets, change what it reads about each built-in tool, and set the temperature and how many tool steps it may take per request. Reset to default puts it all back.
+
+## Try it
+
+1. **Install:** download `Rodeai-v0.2.2.apk` from [Releases](https://github.com/R-Dilipkumar/rodeai/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
+2. **Get the model:** tap **Get the model** in the chat, then **Download** on Gemma 4 E4B (about 4.6 GB, Wi-Fi recommended). Or add your own `.gguf` file.
+3. **Ask it for something it can't do yet,** and watch the steps under the reply.
+
+**You'll need** an Android 12+ phone with an arm64 chip and about 8 GB of memory or more (the model uses about 6 GB while loaded).
+
+**Optional, for more power:**
+- **Screen control** (Settings): read the screen, tap and type in other apps, and a floating chat bubble. I haven't tested this part myself yet.
+- **[Shizuku](https://github.com/RikkaApps/Shizuku)** (Settings): adb-level access with no root, for the shell tool.
+
+## What it can't do yet
+
+- It doesn't send messages or place calls by itself. It opens the dialer or the message with everything filled in, and you tap.
+- It doesn't see pictures. It reads the screen as text, which small models handle better.
+- It isn't fast. Simple requests take about 5 to 15 seconds; jobs in other apps take longer.
+- While it works on a request it shows a "Rodeai is working on your request" notification. Without it, Android slows the app right down when a step opens another app.
+- Voice is experimental and English only.
+- Small models (under about 2B) pick tools poorly. Gemma 4 E4B is the one tested.
+
+## How it looks
+
+<p>
+  <img src="docs/screenshots/v0.2/chat.png" alt="The chat: turning the flashlight on and off, and reading the battery, each in one step" width="250">
+  <img src="docs/screenshots/v0.2/recall.png" alt="In a new chat it searches saved chats and recalls an earlier battery question" width="250">
+  <img src="docs/screenshots/v0.2/log.png" alt="The Log, opened from Tools: every request and tool call with what it was given and what came back" width="250">
+</p>
+
+**Six themes,** each with its own colours and font: Terminal (the default), GitHub Light, Catppuccin Latte, Dracula, Tokyo Night and Gruvbox.
+
+<img src="docs/screenshots/v0.2/themes.png" alt="The chat in all six themes: Terminal, GitHub Light, Catppuccin Latte, Dracula, Tokyo Night and Gruvbox" width="760">
+
+**[The guide](docs/guide.md)** explains every tab and setting in full: each switch, how tools get made, what the Log keeps, the voice models, the memory note and the safety rules.
+
+---
+
 ## Why I built this
 
 I was always fascinated by Google Assistant. You just say what you want and it does it on your phone. I wanted that, but offline. The problem was that offline models were too dumb to do it on their own. So I built this harness around the model, and now it works more or less like that.
 
 I wanted to build this for a long time, but my technical knowledge was always the thing holding me back. I came back to it, and it worked. There's still a lot missing, and I want to keep working on it. Right now it's mostly at the testing stage.
 
-Think of Rodeai as a shell. I built the building blocks. The tools I haven't built get built by the person who wants them, through the tools it makes for itself.
-
-It isn't tied to one model either. You can put any GGUF chat model in it. I've only properly tested Gemma 4 E4B, and very small models (under about 2B) pick tools poorly.
-
-And it's meant to be played with. Turn on Developer options in Settings and you can see and edit the exact instructions the model gets, change what it reads about each built-in tool, and set the temperature and how many tool steps it may take per request. There's also a switch to let it think before acting (Gemma 4 only). Reset to default puts it all back.
+Think of Rodeai as a shell. I built the building blocks. The tools I haven't built get made on your phone, when you ask for something new.
 
 A few choices I made along the way:
 
@@ -110,65 +206,6 @@ If you like poking at models, this is a good playground:
 - **Turn the knobs.** Temperature and the most tool steps per request are both in Developer options.
 - **Teach it something new.** Ask for something none of the blocks does directly and watch it explore. If it saves a tool you like, I'd love to see it.
 
-## Try it
-
-1. **Install:** download `Rodeai-v0.2.2.apk` from [Releases](https://github.com/R-Dilipkumar/offline-android-harness/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
-2. **Get the model:** tap **Get the model** in the chat, then **Download** on Gemma 4 E4B (about 4.6 GB, Wi-Fi recommended). Or add your own `.gguf` file.
-3. **Ask it for something it can't do yet,** and watch the steps under the reply.
-
-**You'll need** an Android 12+ phone with an arm64 chip and about 8 GB of memory or more (the model uses about 6 GB while loaded).
-
-**Optional, for more power:**
-- **Screen control** (Settings): read the screen, tap and type in other apps, and a floating chat bubble. I haven't tested this part myself yet.
-- **[Shizuku](https://github.com/RikkaApps/Shizuku)** (Settings): adb-level access with no root, for the shell tool.
-
-## What it can reach
-
-The more it can reach, the more it can learn to do.
-
-| With | The blocks can |
-|---|---|
-| **Nothing extra** | Open apps, links, web searches, maps and settings pages; dial a number or open a text with the words filled in; send text to apps (like a note to Keep); read the time and phone status; change the volume, control music, switch the flashlight; remember facts about you and recall earlier chats |
-| **A one-time Android permission** | Find people in your contacts, read your calendar, read and write your files |
-| **Screen control** (not tested by me yet) | Read what's on screen; tap, type and scroll in any app; press back or home; open notifications |
-| **Shizuku** | Run Android shell commands, like switching Wi-Fi or Do Not Disturb, or closing an app |
-
-### Getting to the buried stuff
-
-A lot of what a phone can do is hidden deep in menus, or not open to normal apps at all. This is one of my favourite parts:
-
-- **Deep settings pages, no setup.** `do` can open a settings page directly, like Developer options, Wi-Fi or Bluetooth, instead of you digging through menus.
-- **Toggles normal apps can't reach, with Shizuku.** The `shell` tool runs Android shell commands with the same access a computer gets over USB debugging, without root. That means things like switching Wi-Fi or Do Not Disturb, reading any system setting, or closing an app.
-- **Anything you can tap, with screen control.** It can go through an app's menus for you, tapping and typing by number. (Not tested by me yet.)
-- **Then keep it.** A shell command that worked can be saved as a step in a tool like any other block, so a buried toggle becomes one ask.
-
-Every shell command is checked first ([`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt)): read-only ones just run, risky ones ask you first, and things like a factory reset, turning off USB debugging, changing the lock screen or removing apps the phone needs never run.
-
-### What it can't do yet
-
-- It doesn't send messages or place calls by itself. It opens the dialer or the message with everything filled in, and you tap.
-- It doesn't see pictures. It reads the screen as text, which small models handle better.
-- It isn't fast. Simple requests take about 5 to 15 seconds; jobs in other apps take longer.
-- While it works on a request it shows a "Rodeai is working on your request" notification. Without it, Android slows the app right down when a step opens another app.
-- Voice is experimental and English only.
-- Small models (under about 2B) pick tools poorly. Gemma 4 E4B is the one tested.
-
-## How it looks
-
-<p>
-  <img src="docs/screenshots/v0.2/chat.png" alt="The chat: turning the flashlight on and off, and reading the battery, each in one step" width="250">
-  <img src="docs/screenshots/v0.2/recall.png" alt="In a new chat it searches saved chats and recalls an earlier battery question" width="250">
-  <img src="docs/screenshots/v0.2/log.png" alt="The Log, opened from Tools: every request and tool call with what it was given and what came back" width="250">
-</p>
-
-**Six themes,** each with its own colours and font: Terminal (the default), GitHub Light, Catppuccin Latte, Dracula, Tokyo Night and Gruvbox.
-
-<img src="docs/screenshots/v0.2/themes.png" alt="The chat in all six themes: Terminal, GitHub Light, Catppuccin Latte, Dracula, Tokyo Night and Gruvbox" width="760">
-
-**[The guide](docs/guide.md)** explains every tab and setting in full: each switch, how tools get made, what the Log keeps, the voice models, the memory note and the safety rules.
-
----
-
 ## How it works
 
 This part is for people who like to look under the hood. Everything here is in the code, with the file names so you can check.
@@ -179,12 +216,12 @@ This part is for people who like to look under the hood. Everything here is in t
 you ask
   │
   ▼
-prompt = [ instructions + 10 built-in tools ]  ← saved to disk, re-used every start
+prompt = [ instructions + 10 built-in tools ]  ← saved to disk, re-used every start (Gemma 4)
        + [ your saved tools + memory note ]    ← kept at the end, only this re-read when it changes
        + [ the chat so far ]
   │
   ▼
-Gemma 4 on the phone (llama.cpp) ──▶ tool call? ──no──▶ reply
+the LLM on the phone (llama.cpp) ──▶ tool call? ──no──▶ reply
   ▲                                     │
   │                                    yes
   │                                     ▼
@@ -260,6 +297,8 @@ If there's one part of this repo I'd point you to, it's this one. Getting a ~4B 
 | Forgot to save what worked | A working `do` after a look-up comes back with a nudge to save it ([`SaveHint.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/SaveHint.kt)). |
 | Tried to save steps it never ran | `save_tool` refuses and names the step: "Step 2 (...) hasn't worked in this chat yet." ([`CustomToolsConnector.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/custom/CustomToolsConnector.kt)). |
 
+The re-asks (a call typed as plain text, a promise with no call) and the odd-shape reading are for Gemma 4's format only. The rest works for any model.
+
 Most of the fixes turned into the same idea: **every error is written for the model.** It says what went wrong and what to do instead, because a small model can't guess, but it follows a clear direction well. Most of these have their own unit tests in [`app/src/test`](app/src/test) (`PromisesTest`, `ReplyReaderTest`, `GemmaToolFormatTest`, `DoorsTest`, `QueryToolsTest`, `SaveHintTest`, `WorkflowsTest`), and the PC tool test in `bench/` is how I measured each change.
 
 ## Memory, and where it's going
@@ -308,7 +347,7 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 
 - **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, the time, finding and opening apps, timers in the Clock app, saying no to a tool, making a new tool end to end, recalling an earlier chat in a new one, the screens and themes, in the debug build. The v0.2.1 release build: the model loads and a timer request works, with the ask-first question. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
 - **Emulator** (Android 16, Gemma 4 E2B): the v0.2.2 release build loads the model and answers a battery question. In the debug build: a battery question, opening Clock, and the ask-before-sending checks: reading a file and then writing it, the same inside a saved tool, and a saved tool that mails a file's text. Each asked first, and saying no gave "I didn't do it".
-- **PC tool test** (Gemma 4 E4B, 56 one-line requests): 89% right with 10 tools and 2,518 tokens of instructions (91% before the v0.2.1 prompt changes). Multi-step jobs on a made-up phone: 7 of 9. It saved new tools for texting and calling a contact, and used a saved one in a later job. Reports are in [`bench/results`](bench/results).
+- **PC tool test** (an uncensored build of Gemma 4 E4B, 56 one-line requests): 89% right with 10 tools and 2,518 tokens of instructions (91% before the v0.2.1 prompt changes). Multi-step jobs on a made-up phone: 7 of 9. It saved new tools for texting and calling a contact, and used a saved one in a later job. Reports are in [`bench/results`](bench/results).
 - **Unit tests:** 219 in `app/src/test`.
 - **Not tested yet:** alarms (they'd leave an alarm on my phone); screen control and the floating bubble; Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
 
@@ -323,8 +362,8 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 Needs Android Studio (or the SDK command-line tools), JDK 17, Android SDK 36, NDK `30.0.16248370` and CMake `4.1.2`.
 
 ```bash
-git clone https://github.com/R-Dilipkumar/offline-android-harness
-cd offline-android-harness
+git clone https://github.com/R-Dilipkumar/rodeai
+cd rodeai
 bash scripts/setup_third_party.sh    # llama.cpp b12020, KleidiAI, sherpa-onnx (checked)
 ./gradlew assembleDebug              # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest          # unit tests
