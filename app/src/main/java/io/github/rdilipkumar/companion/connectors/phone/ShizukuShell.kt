@@ -107,6 +107,12 @@ object ShizukuShell {
     return result
   }
 
+  /** Starts a command that keeps writing until it's destroyed, like a log. The caller reads and destroys it. */
+  fun open(context: Context, vararg command: String): ShizukuRemoteProcess {
+    state(context).tellUser?.let { throw ToolFailure(it) }
+    return start(arrayOf(*command))
+  }
+
   private suspend fun runOnce(context: Context, vararg command: String): ShellResult = withContext(Dispatchers.IO) {
     state(context).tellUser?.let { throw ToolFailure(it) }
     val words = command.joinToString(" ")

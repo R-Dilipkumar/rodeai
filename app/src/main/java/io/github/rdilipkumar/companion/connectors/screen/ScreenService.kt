@@ -39,6 +39,7 @@ class ScreenService : AccessibilityService() {
   @Volatile var onGesture: ((running: Boolean) -> Unit)? = null
   @Volatile var showTouches: () -> Boolean = { true }
   @Volatile private var marks: TouchMarks? = null
+  @Volatile private var watcher: ((AccessibilityEvent) -> Unit)? = null
 
   override fun onServiceConnected() {
     super.onServiceConnected()
@@ -59,6 +60,7 @@ class ScreenService : AccessibilityService() {
   fun otherAppInFront(): Boolean = topAppPackage().let { it != null && it != packageName }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+    if (event != null) watcher?.invoke(event)
     val now = SystemClock.uptimeMillis()
     lastEventAtMs = now
     val type = event?.eventType
@@ -238,6 +240,36 @@ class ScreenService : AccessibilityService() {
     return true
   }
 
+  /** Hands every event to [listener], presses and typing included, until called with null. */
+  fun watch(listener: ((AccessibilityEvent) -> Unit)?) {
+    watcher = listener
+    serviceInfo = serviceInfo.apply {
+      eventTypes = if (listener == null) eventTypes and WATCHED_TYPES.inv() else eventTypes or WATCHED_TYPES
+      notificationTimeout = if (listener == null) QUIET_EVENTS_MS else 0
+    }
+  }
+
+  fun copyOf(node: AccessibilityNodeInfo): ScreenNode? = copy(node, 0, intArrayOf(MAX_NODES))
+
+  /** Every window on the screen with what's in it, the topmost first. */
+  fun copyWindows(): List<ScreenWindow> = windows.sortedByDescending { it.layer }.map { window ->
+    val root = window.root
+    ScreenWindow(
+      packageName = root?.packageName?.toString(),
+      title = window.title?.toString(),
+      kind = when (window.type) {
+        AccessibilityWindowInfo.TYPE_APPLICATION -> WindowKind.APP
+        AccessibilityWindowInfo.TYPE_INPUT_METHOD -> WindowKind.KEYBOARD
+        AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> WindowKind.OVERLAY
+        else -> WindowKind.SYSTEM
+      },
+      bounds = Rect().also(window::getBoundsInScreen).toBox(),
+      root = root?.takeIf { window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { copy(it, 0, intArrayOf(MAX_NODES)) },
+    )
+  }
+
+  private fun Rect.toBox() = Box(left, top, right, bottom)
+
   private fun appWindowRoots(): List<AccessibilityNodeInfo> {
     val screenHeight = screenBounds().height()
     return windows.filter { window ->
@@ -268,6 +300,8 @@ class ScreenService : AccessibilityService() {
       enabled = node.isEnabled,
       selected = node.isSelected,
       password = node.isPassword,
+      focused = node.isFocused,
+      bounds = Rect().also(node::getBoundsInScreen).toBox(),
       children = children,
       handle = node,
     )
@@ -406,6 +440,11 @@ class ScreenService : AccessibilityService() {
     private val _current = MutableStateFlow<ScreenService?>(null)
     val current: StateFlow<ScreenService?> = _current.asStateFlow()
 
+    /** Only while [watch] has a listener: the rest of the time the service doesn't see presses or typing. */
+    private const val WATCHED_TYPES = AccessibilityEvent.TYPE_VIEW_CLICKED or AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or
+      AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+    /** The same as notificationTimeout in screen_service.xml. */
+    private const val QUIET_EVENTS_MS = 100L
     private const val MAX_NODES = 800
     private const val MAX_DEPTH = 40
     private const val MAX_PARENT_STEPS = 6

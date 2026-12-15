@@ -66,6 +66,10 @@ android {
   }
 
   buildTypes {
+    debug {
+      // -Pcompanion.suffix=.dev installs a test build next to the real app instead of over it.
+      applicationIdSuffix = providers.gradleProperty("companion.suffix").orNull
+    }
     release {
       isMinifyEnabled = true
       isShrinkResources = true

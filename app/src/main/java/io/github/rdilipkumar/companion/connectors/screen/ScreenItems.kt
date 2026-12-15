@@ -13,6 +13,17 @@ enum class ItemRole(val word: String) {
   LIST("list"),
 }
 
+/** A rectangle on the screen, in pixels. */
+data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+  val area: Long get() = (right - left).toLong().coerceAtLeast(0) * (bottom - top).coerceAtLeast(0)
+
+  fun holds(xPx: Int, yPx: Int): Boolean = xPx in left until right && yPx in top until bottom
+}
+
+enum class WindowKind { APP, SYSTEM, KEYBOARD, OVERLAY }
+
+data class ScreenWindow(val packageName: String?, val title: String?, val kind: WindowKind, val bounds: Box, val root: ScreenNode?)
+
 data class ScreenNode(
   val text: String? = null,
   val description: String? = null,
@@ -28,6 +39,8 @@ data class ScreenNode(
   val enabled: Boolean = true,
   val selected: Boolean = false,
   val password: Boolean = false,
+  val focused: Boolean = false,
+  val bounds: Box? = null,
   val children: List<ScreenNode> = emptyList(),
   val handle: Any? = null,
 )
