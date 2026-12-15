@@ -85,6 +85,8 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   val connectors = (app as CompanionApp).connectors
   val approvals = (app as CompanionApp).approvals
   val screenControl = ScreenService.current
+  val recording = (app as CompanionApp).recording
+  val countdowns = (app as CompanionApp).countdowns
   private val customToolStore = (app as CompanionApp).customTools
   private val shellRunner = (app as CompanionApp).shellRunner
   val customTools = customToolStore.tools
@@ -202,11 +204,16 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   fun termuxInstalled(): Boolean = termux.isInstalled()
 
+  private val _canCall = MutableStateFlow(false)
+  val canCall: StateFlow<Boolean> = _canCall.asStateFlow()
+
   private val _hasContacts = MutableStateFlow(false)
   val hasContacts: StateFlow<Boolean> = _hasContacts.asStateFlow()
 
   fun refreshPermissions() {
     _hasContacts.value = getApplication<Application>().checkSelfPermission(android.Manifest.permission.READ_CONTACTS) ==
+      android.content.pm.PackageManager.PERMISSION_GRANTED
+    _canCall.value = getApplication<Application>().checkSelfPermission(android.Manifest.permission.CALL_PHONE) ==
       android.content.pm.PackageManager.PERMISSION_GRANTED
     _termuxReady.value = termux.isInstalled() && termux.isAllowed()
     _hasFileAccess.value = store.hasAllFilesAccess()
@@ -233,6 +240,18 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     if (problems.isNotEmpty() || tool.action != CustomAction.SHELL) return problems
     val verdict = shellRunner.verdict(CustomTools.shellCommand(tool, tool.params.associate { it.name to "x" }))
     return if (verdict.risk == ShellRisk.BLOCKED) listOf("This command never runs from the app: ${verdict.reason}.") else emptyList()
+  }
+
+  /** Saves a recorded tool; returns why it couldn't, or null. It was checked on the review screen, so it doesn't ask first. */
+  fun saveRecorded(tool: CustomTool): String? {
+    saveCustomTool(tool, editing = null)?.let { return it }
+    recording.finish(saved = true)
+    return null
+  }
+
+  suspend fun tryRecorded(tool: CustomTool, values: Map<String, String>): String {
+    settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(askFirst = false))
+    return tryTool(toolFor(tool), values)
   }
 
   /** Saves [tool]; returns why it couldn't be saved, or null. */

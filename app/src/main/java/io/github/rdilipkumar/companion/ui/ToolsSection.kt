@@ -67,6 +67,7 @@ fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp:
   var editing by remember { mutableStateOf<CustomTool?>(null) }
   var makingByHand by rememberSaveable { mutableStateOf(false) }
   var asking by rememberSaveable { mutableStateOf(false) }
+  var recording by rememberSaveable { mutableStateOf(false) }
   var showBuiltIn by rememberSaveable { mutableStateOf(false) }
   var query by rememberSaveable { mutableStateOf("") }
   val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -74,10 +75,11 @@ fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp:
 
   SectionTitle(
     "Your tools",
-    "Ask the chat for something new, like \"call mom\". It works out how and saves it here.",
+    "Show the app a job once, like calling your mom, and it can do it from then on.",
   )
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Button(onClick = { asking = true }, enabled = brain is BrainState.Ready) { Text("New tool") }
+    Button(onClick = { recording = true }) { Text("Record") }
+    OutlinedButton(onClick = { asking = true }, enabled = brain is BrainState.Ready) { Text("Ask") }
     OutlinedButton(onClick = { makingByHand = true }) { Text("Make one by hand") }
   }
   if (brain !is BrainState.Ready) Text("Load a model first (Settings › Models).", fontSize = 12.sp, color = harness.ink2)
@@ -92,7 +94,7 @@ fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp:
     )
   }
   if (customTools.isEmpty()) {
-    Text("None yet. Ask in the chat, or tap New tool.", fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2)
+    Text("None yet. Tap Record and do it once.", fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2)
   }
   customTools
     .filter { custom -> matches("${custom.name} ${custom.description} ${CustomTools.appOf(custom)} ${CustomTools.plainSteps(custom).joinToString(" ")}") }
@@ -151,6 +153,7 @@ fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp:
     }
   }
 
+  if (recording) RecordDialog(viewModel) { recording = false }
   if (asking) NewToolDialog(viewModel) { asking = false }
   if (makingByHand || editing != null) {
     ToolEditor(viewModel = viewModel, start = editing) {

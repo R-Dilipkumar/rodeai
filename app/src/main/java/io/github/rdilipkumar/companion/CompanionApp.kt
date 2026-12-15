@@ -17,10 +17,22 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Environment
 import android.util.Log
+import android.view.Gravity
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import io.github.rdilipkumar.companion.agent.BrainState
 import io.github.rdilipkumar.companion.agent.Approvals
 import io.github.rdilipkumar.companion.agent.Conversation
+import io.github.rdilipkumar.companion.agent.Countdowns
+import io.github.rdilipkumar.companion.connectors.people.CallConnector
+import io.github.rdilipkumar.companion.connectors.people.People
+import io.github.rdilipkumar.companion.connectors.people.Picks
+import io.github.rdilipkumar.companion.record.Recording
+import io.github.rdilipkumar.companion.ui.panel.ChoiceCard
+import io.github.rdilipkumar.companion.ui.panel.CountdownCard
+import io.github.rdilipkumar.companion.ui.panel.Overlay
+import io.github.rdilipkumar.companion.ui.panel.StopRecordingPill
 import io.github.rdilipkumar.companion.agent.tools.Connectors
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.connectors.apps.AppsConnector
@@ -57,6 +69,8 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -68,6 +82,58 @@ class CompanionApp : Application() {
   val approvals = Approvals(shouldAsk = { settings.askFirst.value })
   /** The app's one folder for the memory note, saved chats and anything the notes tool searches. */
   val memoryFolder: File by lazy { File(getExternalFilesDir(null) ?: filesDir, "Memory") }
+  private val people by lazy { People(this) }
+  private val picks by lazy { Picks(File(filesDir, "picked-people.json")) }
+  /** A cancel button over other apps needs screen control; without it, only the app's own screen can show one. */
+  val countdowns = Countdowns(canShow = { ScreenService.current.value != null || appInFront })
+  private var stopPill: Overlay? = null
+  private var card: Overlay? = null
+  val recording: Recording by lazy {
+    Recording(
+      context = this,
+      scope = scope,
+      file = File(filesDir, "recording/seen.jsonl"),
+      people = people,
+      picks = picks,
+      takenNames = { connectors.allToolNames() },
+      freeMemory = { conversation.rest() },
+      showStop = { service -> showStopPill(service) },
+      hideStop = {
+        stopPill?.hide()
+        stopPill = null
+        panel.setWanted(settings.panelOn.value)
+      },
+      openApp = { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+    )
+  }
+
+  private fun showStopPill(service: ScreenService): Boolean {
+    panel.setWanted(false)
+    val pill = Overlay(this, service, Gravity.TOP or Gravity.END)
+    val shown = pill.show(service.resources.displayMetrics.heightPixels / 3) {
+      StopRecordingPill(onStop = { recording.stop() }, onMove = { pill.moveBy(it.toInt()) })
+    }
+    if (shown) stopPill = pill else panel.setWanted(settings.panelOn.value)
+    return shown
+  }
+
+  /** A countdown or a choice, over whatever app is open. One window for as long as it's needed: a tap on Cancel is lost if its window is replaced under the finger. */
+  private fun showCard(wanted: Boolean) {
+    card?.hide()
+    card = null
+    val service = ScreenService.current.value ?: return
+    if (!wanted) return
+    val yPx = (CARD_TOP_DP * resources.displayMetrics.density).toInt()
+    card = Overlay(this, service, Gravity.TOP, fillWidth = true).takeIf { overlay ->
+      overlay.show(yPx) {
+        val countdown by countdowns.current.collectAsState()
+        val request by approvals.pending.collectAsState()
+        countdown?.let { CountdownCard(it, countdowns::cancel) }
+          ?: request?.takeIf { it.options.isNotEmpty() }?.let { choice -> ChoiceCard(choice) { approvals.pick(choice.id, it) } }
+      }
+    }
+  }
+
   val customTools by lazy { CustomToolStore(File(filesDir, "tools.json")) }
   private val opener by lazy {
     ScreenOpener(
@@ -96,6 +162,7 @@ class CompanionApp : Application() {
           saveChats = { settings.saveChats.value },
         ),
         PhoneConnector(this, actionLog),
+        CallConnector(this, people, picks, approvals, countdowns),
         QueryConnector(this),
         FilesConnector(approvals, Environment.getExternalStorageDirectory(), hasAccess = { Environment.isExternalStorageManager() }, changes = actionLog),
         ShellConnector(shellRunner),
@@ -179,9 +246,15 @@ class CompanionApp : Application() {
     }
     scope.launch { settings.panelOn.collect { panel.setWanted(it) } }
     scope.launch {
+      combine(countdowns.current, approvals.pending) { countdown, request -> countdown != null || request?.options?.isNotEmpty() == true }
+        .distinctUntilChanged().collect(::showCard)
+    }
+    scope.launch {
       approvals.pending.collect { request ->
         if (request == null) {
           approvalNotice.hide()
+        } else if (request.options.isNotEmpty()) {
+          if (ScreenService.current.value == null) Log.w("Companion", "A choice is waiting in the app")
         } else {
           panel.showQuestion()
           if (ScreenService.current.value == null) approvalNotice.show(request)
@@ -298,5 +371,6 @@ class CompanionApp : Application() {
   private companion object {
     const val TEST_ACTION = "io.github.rdilipkumar.companion.TEST"
     const val TOOL_ARGUMENT_PREFIX = "arg_"
+    const val CARD_TOP_DP = 48
   }
 }

@@ -1,0 +1,177 @@
+package io.github.rdilipkumar.companion.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
+import io.github.rdilipkumar.companion.record.RecordingState
+import io.github.rdilipkumar.companion.record.ToolMaker
+import io.github.rdilipkumar.companion.ui.panel.CountdownCard
+import kotlinx.coroutines.launch
+
+/** Names the new tool and starts recording it. */
+@Composable
+fun RecordDialog(viewModel: CompanionViewModel, startName: String = "", onClose: () -> Unit) {
+  val context = LocalContext.current
+  val screenControl by viewModel.screenControl.collectAsStateWithLifecycle()
+  val shizuku by viewModel.shizuku.collectAsStateWithLifecycle()
+  var name by rememberSaveable { mutableStateOf(startName) }
+  var problem by remember { mutableStateOf<String?>(null) }
+  AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text("Record a tool") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Name it, tap Record, then do the job once by hand. Tap Stop when you're done.", fontSize = 14.sp, lineHeight = 20.sp)
+        OutlinedTextField(name, { name = it }, label = { Text("Like: call my mom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (screenControl == null) {
+          Text("It needs Screen control to see what you tap.", fontSize = 13.sp, color = harness.heavy)
+          TextButton(onClick = { openScreenControlSettings(context) }) { Text("Turn on Screen control") }
+        } else if (shizuku != ShizukuState.READY) {
+          Text("Shizuku isn't running, so taps in some apps will show as unknown.", fontSize = 13.sp, color = harness.ink2)
+        }
+        problem?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+      }
+    },
+    confirmButton = {
+      Button(
+        enabled = name.isNotBlank() && screenControl != null,
+        onClick = {
+          problem = viewModel.recording.start(name.trim())
+          if (problem == null) onClose()
+        },
+      ) { Text("Record") }
+    },
+    dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+  )
+}
+
+/** What the recording became: try it, save it, or do it again. Shown over whatever tab is open. */
+@Composable
+fun RecordingReview(viewModel: CompanionViewModel) {
+  val state by viewModel.recording.state.collectAsStateWithLifecycle()
+  val review = state as? RecordingState.Review ?: return
+  val draft = review.draft
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var recordAgain by remember { mutableStateOf(false) }
+  var showSteps by rememberSaveable { mutableStateOf(false) }
+  var running by remember { mutableStateOf(false) }
+  var result by remember(draft) { mutableStateOf<String?>(null) }
+  var afterAllowed by remember { mutableStateOf<(() -> Unit)?>(null) }
+  val askCalls = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (granted) afterAllowed?.invoke() else result = "Without permission to make calls it can't call anyone."
+    afterAllowed = null
+  }
+
+  fun withCalls(then: () -> Unit) {
+    val ready = draft.called == null || context.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+    if (ready) return then()
+    afterAllowed = then
+    askCalls.launch(Manifest.permission.CALL_PHONE)
+  }
+
+  if (recordAgain) {
+    RecordDialog(viewModel, startName = draft.title) { recordAgain = false }
+    return
+  }
+  Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false)) {
+    Surface(Modifier.fillMaxSize(), color = harness.bg) {
+      Column(
+        Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        Text(draft.title.replaceFirstChar(Char::uppercase), fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = harness.ink)
+        review.note?.let { Text(it, fontSize = 13.sp, color = harness.heavy) }
+        draft.problem?.let { Text(it, fontSize = 15.sp, lineHeight = 21.sp, color = harness.heavy) }
+        if (draft.tool != null) {
+          SurfaceCard {
+            draft.summary.forEachIndexed { index, line ->
+              Text(line, fontSize = if (index == 0) 18.sp else 14.sp, lineHeight = 21.sp, color = if (index == 0) harness.ink else harness.ink2)
+            }
+          }
+        }
+        if (draft.whoWasIt.isNotEmpty()) {
+          Text("Who did you call?", fontSize = 16.sp, color = harness.ink)
+          draft.whoWasIt.forEach { called ->
+            OutlinedButton(onClick = { viewModel.recording.itWas(called) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+              Text("${called.person.name}, ${called.number}")
+            }
+          }
+        }
+        TextButton(onClick = { showSteps = !showSteps }) { Text(if (showSteps) "Hide what I saw" else "Show what I saw (${draft.steps.size} steps)") }
+        if (showSteps) {
+          draft.steps.forEachIndexed { index, step ->
+            Text("${index + 1}. ${ToolMaker.plain(step)}", fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2)
+          }
+        }
+        result?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = harness.ink) }
+        draft.tool?.let { tool ->
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = !running, onClick = { withCalls { viewModel.saveRecorded(tool)?.let { result = it } } }) { Text("Save") }
+            OutlinedButton(
+              enabled = !running,
+              onClick = {
+                withCalls {
+                  running = true
+                  scope.launch {
+                    result = viewModel.tryRecorded(tool, draft.example)
+                    running = false
+                  }
+                }
+              },
+            ) { Text(if (running) "Trying…" else "Try it") }
+          }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton(enabled = !running, onClick = { recordAgain = true }) { Text("Record again") }
+          TextButton(enabled = !running, onClick = { viewModel.recording.finish(saved = false) }) { Text("Throw away") }
+        }
+      }
+    }
+  }
+}
+
+/** The countdown inside the app, for when screen control can't put it over other apps. */
+@Composable
+fun CountdownInApp(viewModel: CompanionViewModel) {
+  val countdown by viewModel.countdowns.current.collectAsStateWithLifecycle()
+  val screenControl by viewModel.screenControl.collectAsStateWithLifecycle()
+  val shown = countdown ?: return
+  if (screenControl != null) return
+  Dialog(onDismissRequest = viewModel.countdowns::cancel) { CountdownCard(shown, viewModel.countdowns::cancel) }
+}

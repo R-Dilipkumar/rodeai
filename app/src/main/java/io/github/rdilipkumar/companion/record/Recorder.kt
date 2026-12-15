@@ -29,6 +29,7 @@ class Recorder(
   private val onSeen: (Seen) -> Unit,
   /** Taps can't be read any more: from here on, one that its app doesn't report comes out as unknown. */
   private val onTouchesLost: (reason: String) -> Unit = {},
+  private val onIncomingCall: () -> Unit = {},
 ) {
   private class Copy(val atMs: Long, val windows: List<ScreenWindow>)
   private class Pending(val under: UnderFinger, @Volatile var steady: Boolean, val fromEdge: Boolean = false)
@@ -52,7 +53,10 @@ class Recorder(
   @Volatile private var down: Pending? = null
 
   private val callWatcher = AudioManager.OnModeChangedListener { mode ->
-    if (mode == AudioManager.MODE_IN_CALL) onSeen(CallBegan(SystemClock.uptimeMillis()))
+    when (mode) {
+      AudioManager.MODE_IN_CALL -> onSeen(CallBegan(SystemClock.uptimeMillis()))
+      AudioManager.MODE_RINGTONE -> onIncomingCall()
+    }
   }
 
   fun start() {

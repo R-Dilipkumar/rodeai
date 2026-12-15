@@ -203,7 +203,7 @@ class FloatingPanel(private val app: CompanionApp) {
   }
 }
 
-private class OverlayOwner : SavedStateRegistryOwner {
+internal class OverlayOwner : SavedStateRegistryOwner {
   private val lifecycleRegistry = LifecycleRegistry(this)
   private val savedStateController = SavedStateRegistryController.create(this)
 

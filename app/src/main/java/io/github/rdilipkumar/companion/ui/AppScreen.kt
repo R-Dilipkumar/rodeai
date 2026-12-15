@@ -65,6 +65,8 @@ fun AppScreen(viewModel: CompanionViewModel) {
       TAB_LOG -> LogScreen(viewModel, content, onBack = { tab = TAB_TOOLS })
       else -> SettingsScreen(viewModel, content, onOpenModels = { tab = TAB_MODELS })
     }
+    RecordingReview(viewModel)
+    CountdownInApp(viewModel)
   }
 }
 

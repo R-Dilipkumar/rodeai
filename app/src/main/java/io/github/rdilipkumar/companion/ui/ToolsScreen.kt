@@ -43,6 +43,8 @@ fun ToolsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, on
   val askTermux = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.refreshPermissions() }
   val termuxReady by viewModel.termuxReady.collectAsStateWithLifecycle()
   val hasContacts by viewModel.hasContacts.collectAsStateWithLifecycle()
+  val canCall by viewModel.canCall.collectAsStateWithLifecycle()
+  val askCalls = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.refreshPermissions() }
   val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { viewModel.refreshPermissions() }
 
   LifecycleResumeEffect(Unit) {
@@ -52,6 +54,7 @@ fun ToolsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, on
 
   fun isMet(need: Need): Boolean = when (need) {
     Need.CONTACTS -> hasContacts
+    Need.CALLS -> canCall
     Need.ALL_FILES -> hasFiles
     Need.SCREEN_CONTROL -> screenControl != null
     Need.SHIZUKU -> shizuku == ShizukuState.READY
@@ -61,6 +64,7 @@ fun ToolsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, on
   fun setUp(need: Need) {
     when (need) {
       Need.CONTACTS -> askContacts.launch(arrayOf(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.READ_CALENDAR))
+      Need.CALLS -> askCalls.launch(android.Manifest.permission.CALL_PHONE)
       Need.ALL_FILES -> context.startActivity(
         Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, "package:${context.packageName}".toUri()),
       )
@@ -103,6 +107,7 @@ fun ToolsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, on
 
 private fun needName(need: Need): String = when (need) {
   Need.CONTACTS -> "Contacts and calendar (read_data)"
+  Need.CALLS -> "Phone calls"
   Need.ALL_FILES -> "Files (all files access)"
   Need.SCREEN_CONTROL -> "Screen control (experimental)"
   Need.SHIZUKU -> "Shizuku (recommended)"

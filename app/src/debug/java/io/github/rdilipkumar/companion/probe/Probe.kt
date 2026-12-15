@@ -22,7 +22,7 @@ private const val TAG = "Probe"
 class Probe(private val service: ScreenService, private val withShizuku: Boolean) {
   private val out = File(service.filesDir, "probe").apply { mkdirs() }.let { File(it, "probe.jsonl") }.bufferedWriter()
   private val seen = mutableListOf<Seen>()
-  private val recorder = Recorder(service, withShizuku, ::add) { write(JSONObject().put("lost", it)) }
+  private val recorder = Recorder(service, withShizuku, ::add, onTouchesLost = { write(JSONObject().put("lost", it)) })
   private var log: ShizukuRemoteProcess? = null
   @Volatile private var stopped = false
 
