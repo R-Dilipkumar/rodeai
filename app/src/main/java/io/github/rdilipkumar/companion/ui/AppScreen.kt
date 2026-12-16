@@ -66,7 +66,6 @@ fun AppScreen(viewModel: CompanionViewModel) {
       else -> SettingsScreen(viewModel, content, onOpenModels = { tab = TAB_MODELS })
     }
     RecordingReview(viewModel)
-    CountdownInApp(viewModel)
   }
 }
 

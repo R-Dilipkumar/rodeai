@@ -36,8 +36,8 @@ sealed interface RecordingState {
   /** After Stop, while the script is being worked out. [doing] says how far it is. */
   data class Reading(val doing: String) : RecordingState
 
-  /** [tried]: what the last Try it came to. */
-  data class Review(val draft: Draft, val note: String?, val tried: String? = null) : RecordingState
+  /** [trying]: Try it is running now. [tried]: what the last one came to. */
+  data class Review(val draft: Draft, val note: String?, val trying: Boolean = false, val tried: String? = null) : RecordingState
 }
 
 /** What a recording needs from the rest of the app. */
@@ -48,8 +48,8 @@ interface RecordingHelp {
   /** The model's answer to one prompt, or null when no model can answer. */
   suspend fun ask(prompt: String): String?
 
-  /** Puts the Stop button over every app; false when that isn't possible. */
-  suspend fun showStop(): Boolean
+  /** Shows that [title] is being recorded, with a Stop button over every app that allows one and in a notification; false when neither can be shown. */
+  suspend fun showStop(title: String): Boolean
 
   fun hideStop()
 
@@ -77,16 +77,20 @@ class Recording(
   val state: StateFlow<RecordingState> = _state.asStateFlow()
   private val seenFile = File(folder, "seen.jsonl")
   private val beforeFile = File(folder, "before.txt")
+
+  /** There once it was stopped: then nothing is missing when the app is closed before Save. */
+  private val stoppedFile = File(folder, "stopped")
   private val script = PhoneScript(shell)
   private var watch: ShellWatch? = null
   private var endNote: String? = null
+  private var stoppedInShade = false
 
   private val lockWatcher = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = stop("The screen locked, so the recording stopped there.")
   }
 
   init {
-    if (seenFile.exists()) scope.launch { review("The app was closed while recording, so the end may be missing.", justEnded = false) }
+    if (seenFile.exists()) scope.launch { review(if (stoppedFile.exists()) null else "The app was closed while recording, so the end may be missing.", justEnded = false) }
   }
 
   /** Starts recording; returns why it can't, or null. */
@@ -96,6 +100,7 @@ class Recording(
     try {
       withContext(Dispatchers.IO) {
         folder.mkdirs()
+        stoppedFile.delete()
         seenFile.writeText("$title\n")
         beforeFile.writeText(shell.sh(PhoneState.SCRIPT))
       }
@@ -106,9 +111,9 @@ class Recording(
       return e.message
     }
     // The button means it's recording, so it only comes up once the phone's starting state is written down.
-    if (!help.showStop()) {
+    if (!help.showStop(title)) {
       folder.deleteRecursively()
-      return "The Stop button couldn't be shown over other apps, so nothing is recorded."
+      return "The Stop button couldn't be shown, so nothing is recorded."
     }
     endNote = null
     val started = ShellWatch(context, ::write) { reason -> endNote = "The recording ended early: $reason." }
@@ -122,28 +127,46 @@ class Recording(
     return null
   }
 
-  fun stop(why: String? = null) {
+  /** [fromNotice]: stopped in the notification shade, which then covers the last screen and whose press isn't part of the job. */
+  fun stop(why: String? = null, fromNotice: Boolean = false) {
     val running = watch ?: return
     watch = null
+    stoppedInShade = fromNotice
     help.hideStop()
     context.unregisterReceiver(lockWatcher)
     _state.value = RecordingState.Reading("Looking at what changed…")
     scope.launch {
       delay(LAST_EVENTS_MS)
       running.stop()
+      withContext(Dispatchers.IO) { stoppedFile.writeText("") }
       review(why ?: endNote, justEnded = true)
     }
   }
 
-  /** Runs the draft's script and lets the model correct it until the phone shows the same result as the recording. */
-  suspend fun tryOut() {
+  /**
+   * Runs the draft's script and lets the model correct it until the phone shows the same result as the recording. A call
+   * is made with [call] instead, and has its own countdown. Not tied to a screen: the job itself can restart ours, as
+   * dark mode does.
+   */
+  fun tryOut(call: suspend (Draft) -> String) {
     val review = _state.value as? RecordingState.Review ?: return
-    val story = review.draft.story ?: return
-    val first = review.draft.tool?.let { CustomTools.script(it, review.draft.example) } ?: return
+    if (review.trying) return
+    _state.value = review.copy(trying = true, tried = null)
+    scope.launch {
+      val (draft, said) = try {
+        review.draft.story?.let { tryScript(review.draft, it) } ?: (review.draft to call(review.draft))
+      } catch (e: ToolFailure) {
+        review.draft to (e.message ?: "It stopped.")
+      }
+      _state.value = review.copy(draft = draft, tried = said)
+    }
+  }
+
+  private suspend fun tryScript(draft: Draft, story: Story): Pair<Draft, String>? {
+    val first = draft.tool?.let { CustomTools.script(it, draft.example) } ?: return null
     val (lines, said) = workOut(story, first)
     help.openApp()
-    val draft = if (lines == first) review.draft else ToolMaker.script(story, lines, help.takenNames())
-    _state.value = review.copy(draft = draft, tried = said)
+    return (if (lines == first) draft else ToolMaker.script(story, lines, help.takenNames())) to said
   }
 
   /** The script that does it, [first] when none did, and what to tell the user. */
@@ -196,6 +219,10 @@ class Recording(
     val title = withContext(Dispatchers.IO) { seenFile.useLines { it.firstOrNull() }.orEmpty() }
     try {
       val last = if (!justEnded) LastScreen("", emptyList()) else try {
+        if (stoppedInShade) {
+          shell.sh("cmd statusbar collapse")
+          delay(SHADE_CLOSES_MS)
+        }
         LastScreen(script.front(), script.words())
       } finally {
         help.openApp()
@@ -214,9 +241,10 @@ class Recording(
   private class LastScreen(val front: String, val words: List<String>)
 
   private suspend fun draft(title: String, last: LastScreen): Draft {
-    val homes = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL)
-    val seen = withContext(Dispatchers.IO) { read() }
+    // Settings is one too, for while the phone starts up, with a priority far below zero.
+    val homes = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL).filter { it.priority >= 0 }
     val recorded = RecordedSteps(context.packageName, homes.map { it.activityInfo.packageName }.toSet())
+    val seen = withContext(Dispatchers.IO) { read() }.let { if (stoppedInShade) recorded.withoutLastPress(it) else it }
     val steps = recorded.of(seen)
     val apps = Story.apps(steps)
     // Taken before the state is read: the clocks are the first thing in it, and the rest takes seconds.
@@ -255,6 +283,7 @@ class Recording(
 
   private companion object {
     const val LAST_EVENTS_MS = 400L
+    const val SHADE_CLOSES_MS = 600L
     const val MAX_AGO_S = 600L
   }
 }

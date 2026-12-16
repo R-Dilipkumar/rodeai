@@ -251,14 +251,11 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   /** A call is simply made, with its countdown; any other script is run, checked against the recording, and corrected. */
-  suspend fun tryRecorded(draft: Draft): String? {
-    val tool = draft.tool ?: return null
-    if (draft.story != null) {
-      recording.tryOut()
-      return null
-    }
+  fun tryRecorded() = recording.tryOut { draft ->
+    val tool = requireNotNull(draft.tool)
     settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(askFirst = false))
-    return tryTool(toolFor(tool), draft.example)
+    // "Error: call_name stopped at step 1 (call): " and "Step 1 call: " are for the model.
+    tryTool(toolFor(tool), draft.example).let { said -> if (said.startsWith("Error: ")) said.substringAfter("): ") else said.substringAfter(" call: ") }
   }
 
   /** Saves [tool]; returns why it couldn't be saved, or null. */

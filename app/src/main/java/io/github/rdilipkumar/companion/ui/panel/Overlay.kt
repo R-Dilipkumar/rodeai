@@ -19,7 +19,7 @@ import io.github.rdilipkumar.companion.ui.ThemeChoice
 
 private const val TAG = "Companion"
 
-/** A small piece of this app over every other app: through "display over other apps", else through screen control. */
+/** A small piece of this app over other apps, except the few that hide such pieces, like Settings: through "display over other apps", else through screen control. */
 class Overlay(private val app: CompanionApp, gravity: Int, fillWidth: Boolean = false) {
   private val context: Context = if (canDraw(app)) app else ScreenService.current.value ?: app
   private val windows = context.getSystemService(WindowManager::class.java)

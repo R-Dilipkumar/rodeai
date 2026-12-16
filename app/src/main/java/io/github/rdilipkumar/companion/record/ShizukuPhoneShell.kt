@@ -2,6 +2,7 @@ package io.github.rdilipkumar.companion.record
 
 import android.content.Context
 import io.github.rdilipkumar.companion.agent.Approvals
+import io.github.rdilipkumar.companion.agent.CountdownEnd
 import io.github.rdilipkumar.companion.agent.Countdowns
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
@@ -36,8 +37,8 @@ class ShizukuPhoneShell(
     val goesAhead = if (RiskyActions.isPermanent(label) || !RiskyActions.reachesSomeone(label)) {
       approvals.ask("Press \"$label\"?", always = true)
     } else {
-      countdowns.run("Pressing $label")
+      countdowns.run("Pressing $label") == CountdownEnd.RAN_OUT
     }
-    if (!goesAhead) throw ToolFailure("\"$label\" wasn't pressed, because you said no.")
+    if (!goesAhead) throw ToolFailure("\"$label\" wasn't pressed: it needs your yes or the 3 seconds to run out.")
   }
 }

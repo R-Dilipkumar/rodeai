@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import io.github.rdilipkumar.companion.agent.Approvals
+import io.github.rdilipkumar.companion.agent.CountdownEnd
 import io.github.rdilipkumar.companion.agent.Countdowns
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Need
@@ -59,7 +60,11 @@ class CallConnector(
     if (context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
       throw ToolFailure("This app isn't allowed to make calls yet. The user can allow it in the Tools tab under What it can reach.")
     }
-    if (!countdowns.run("Calling $name")) throw ToolFailure("The call to $name was cancelled, so nobody was called.")
+    when (countdowns.run("Calling $name")) {
+      CountdownEnd.RAN_OUT -> Unit
+      CountdownEnd.CANCELLED -> throw ToolFailure("The call to $name was cancelled, so nobody was called.")
+      CountdownEnd.NOT_SEEN -> throw ToolFailure("The Cancel button couldn't be shown, so nobody was called. The user can open Rodeai and ask again.")
+    }
     try {
       context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle())
     } catch (e: SecurityException) {

@@ -46,6 +46,13 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
     return withoutFieldTaps(withoutFlips(withOpens(withoutDetours(done, screens, backs(inOrder)), screens)))
   }
 
+  /** Without the press on Stop in the notification shade. */
+  fun withoutLastPress(seen: List<Seen>): List<Seen> {
+    val last = seen.filter { it is Touched && it.under.window !in setOf(WindowKind.APP, WindowKind.KEYBOARD) || it is Clicked && it.spot.app == SHADE }.maxByOrNull { it.atMs } ?: return seen
+    val pressAtMs = seen.filterIsInstance<Touched>().filter { it.atMs <= last.atMs }.maxOfOrNull { it.atMs }?.takeIf { last.atMs - it < CLICK_WAIT_MS } ?: last.atMs
+    return seen.filterNot { (it is Touched || it is Clicked) && it.atMs >= pressAtMs }
+  }
+
   /** When the user last did something that's part of the job, null when they did nothing. */
   fun lastAtMs(seen: List<Seen>): Long? = (taps(seen) + typing(seen) + enters(seen)).maxOfOrNull { it.atMs }
 
@@ -73,7 +80,7 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
     if (under.window == WindowKind.KEYBOARD || under.window == WindowKind.OVERLAY || under.app == ownPackage) return null
     if (under.password) return Secret(under.app)
     if (under.spot?.viewId in navigationButtons) return null
-    if (clicks.isNotEmpty()) return Tap(bestOf(clicks, under.spot), clicks.any { it.held })
+    if (clicks.isNotEmpty()) return Tap(bestOf(clicks, under.spot, touch.steady), clicks.any { it.held })
     if (under.window == null && typedNext) return null
     if (touch.movedPx != null && touch.movedPx > SWIPE_PX || touch.movedPx == null && scrolled) return null
     val spot = under.spot?.takeIf { it.label.isNotEmpty() || it.viewId.isNotEmpty() || it.beside.isNotEmpty() }
@@ -81,9 +88,11 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
   }
 
   /** The click's own button, filled in from the screen copy when the event came without it. */
-  private fun bestOf(clicks: List<Clicked>, copied: Spot?): Spot {
+  private fun bestOf(clicks: List<Clicked>, copied: Spot?, steady: Boolean): Spot {
     val whole = clicks.firstOrNull { it.spot.viewId.isNotEmpty() || it.spot.kind.isNotEmpty() }?.spot
     if (copied == null) return whole ?: clicks.first().spot
+    // All such a click says is what the button reads now: a switch just turned on says only ON.
+    if (whole == null && steady && copied.label.isNotEmpty()) return copied
     val click = whole ?: clicks.first().spot
     val same = click.viewId.isNotEmpty() && click.viewId == copied.viewId || click.label.isEmpty() || copied.label.isEmpty() || click.label in copied.label || copied.label in click.label
     return if (same) copied.copy(label = copied.label.ifEmpty { click.label }) else click
@@ -180,6 +189,7 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
   }
 
   private companion object {
+    const val SHADE = "com.android.systemui"
     const val CLICK_WAIT_MS = 1500L
     const val CLOCK_SLACK_MS = 40L
     const val SAME_CLICK_MS = 60L

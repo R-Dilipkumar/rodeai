@@ -62,7 +62,7 @@ object ToolMaker {
       steps = listOf(WorkflowStep(CallTools.call.name, mapOf(CallTools.WHO to if (hasBlank) "{$BLANK}" else word))),
     )
     val summary = listOf(
-      if (hasBlank) "Call {name}." else "Call ${called.person.name}.",
+      if (hasBlank) "Calls whoever you name." else "Calls ${called.person.name}.",
       "Finds the contact, then calls. You get 3 seconds to cancel.",
       "For \"$word\" it uses ${called.person.name}, ${called.number}.",
     )

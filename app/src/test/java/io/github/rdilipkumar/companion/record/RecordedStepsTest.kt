@@ -21,6 +21,21 @@ class RecordedStepsTest {
     Touched(atMs, UnderFinger(window, spot?.app ?: dialer, spot, password), steady, movedPx)
 
   @Test
+  fun `a switch is named by what it switches, not by ON`() {
+    val switch = spot("Dark theme", id = "$dialer:id/switch")
+    assertEquals(Tap(switch), steps.of(listOf(touch(1000, switch), Clicked(1300, Spot(dialer, "ON")))).last())
+  }
+
+  @Test
+  fun `stopping in the notification shade isn't part of the job`() {
+    val shade = "com.android.systemui"
+    val job = listOf(touch(1000, spot("Dark theme")), Clicked(1060, spot("Dark theme")))
+    val stop = listOf(touch(5000, spot("Stop", shade), WindowKind.SYSTEM), Clicked(5040, spot("Stop", shade)))
+    assertEquals(job, steps.withoutLastPress(job + stop))
+    assertEquals(job, steps.withoutLastPress(job))
+  }
+
+  @Test
   fun `calling someone by hand reads as the steps a person would list`() {
     val search = spot("Search contacts", id = "$dialer:id/search")
     val field = spot("Search contacts", id = "$dialer:id/field")

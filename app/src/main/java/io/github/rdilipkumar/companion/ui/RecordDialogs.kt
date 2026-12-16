@@ -3,6 +3,7 @@ package io.github.rdilipkumar.companion.ui
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -46,8 +47,6 @@ import io.github.rdilipkumar.companion.record.OpenApp
 import io.github.rdilipkumar.companion.record.RecordingState
 import io.github.rdilipkumar.companion.record.ToolMaker
 import io.github.rdilipkumar.companion.connectors.custom.CustomAction
-import io.github.rdilipkumar.companion.ui.panel.CountdownCard
-import io.github.rdilipkumar.companion.ui.panel.Overlay
 import kotlinx.coroutines.launch
 
 /** Names the new tool and starts recording it. */
@@ -59,12 +58,25 @@ fun RecordDialog(viewModel: CompanionViewModel, startName: String = "", onClose:
   var starting by remember { mutableStateOf(false) }
   var name by rememberSaveable { mutableStateOf(startName) }
   var problem by remember { mutableStateOf<String?>(null) }
+
+  fun start() {
+    starting = true
+    scope.launch {
+      problem = viewModel.recording.start(name.trim())
+      starting = false
+      if (problem == null) onClose()
+    }
+  }
+  // Without it there's still the red button, so a no doesn't stop the recording.
+  val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { start() }
+
   AlertDialog(
     onDismissRequest = onClose,
     title = { Text("Record a tool") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Name it, tap Record, then do the job once by hand. Tap Stop when you're done.", fontSize = 14.sp, lineHeight = 20.sp)
+        Text("Name it, tap Record, then do the job once by hand. Tap the red button when you're done.", fontSize = 14.sp, lineHeight = 20.sp)
+        Text("Settings hides that button. There, pull down from the top and tap Stop in the notification.", fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2)
         OutlinedTextField(name, { name = it }, label = { Text("Like: call my mom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (shizuku != ShizukuState.READY) {
           Text("It needs Shizuku to see what you do and to run the script.", fontSize = 13.sp, color = harness.heavy)
@@ -77,12 +89,7 @@ fun RecordDialog(viewModel: CompanionViewModel, startName: String = "", onClose:
       Button(
         enabled = name.isNotBlank() && shizuku == ShizukuState.READY && !starting,
         onClick = {
-          starting = true
-          scope.launch {
-            problem = viewModel.recording.start(name.trim())
-            starting = false
-            if (problem == null) onClose()
-          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else start()
         },
       ) { Text(if (starting) "Starting…" else "Record") }
     },
@@ -105,10 +112,9 @@ fun RecordingReview(viewModel: CompanionViewModel) {
   val review = state as? RecordingState.Review ?: return
   val draft = review.draft
   val context = LocalContext.current
-  val scope = rememberCoroutineScope()
   var recordAgain by remember { mutableStateOf(false) }
   var showSteps by rememberSaveable { mutableStateOf(false) }
-  var running by remember { mutableStateOf(false) }
+  val running = review.trying
   var result by remember { mutableStateOf<String?>(null) }
   var afterAllowed by remember { mutableStateOf<(() -> Unit)?>(null) }
   val askCalls = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -168,11 +174,8 @@ fun RecordingReview(viewModel: CompanionViewModel) {
               enabled = !running,
               onClick = {
                 withCalls {
-                  running = true
-                  scope.launch {
-                    result = viewModel.tryRecorded(draft)
-                    running = false
-                  }
+                  result = null
+                  viewModel.tryRecorded()
                 }
               },
             ) { Text(if (running) "Trying…" else "Try it") }
@@ -191,13 +194,4 @@ private fun appName(context: Context, app: String): String = try {
   context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(app, 0)).toString()
 } catch (e: PackageManager.NameNotFoundException) {
   app
-}
-
-/** The countdown inside the app, for when it can't be shown over other apps. */
-@Composable
-fun CountdownInApp(viewModel: CompanionViewModel) {
-  val countdown by viewModel.countdowns.current.collectAsStateWithLifecycle()
-  val shown = countdown ?: return
-  if (Overlay.possible(LocalContext.current)) return
-  Dialog(onDismissRequest = viewModel.countdowns::cancel) { CountdownCard(shown, viewModel.countdowns::cancel) }
 }

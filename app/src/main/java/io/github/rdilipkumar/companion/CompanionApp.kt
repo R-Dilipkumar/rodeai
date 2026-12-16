@@ -11,15 +11,14 @@ import io.github.rdilipkumar.companion.connectors.phone.ShellResult
 import android.Manifest
 import android.app.Application
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
-import android.os.Environment
 import android.util.Log
+import android.os.Environment
 import android.view.Gravity
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import io.github.rdilipkumar.companion.agent.BrainState
 import io.github.rdilipkumar.companion.agent.Approvals
@@ -34,8 +33,7 @@ import io.github.rdilipkumar.companion.record.PhoneScript
 import io.github.rdilipkumar.companion.record.Recording
 import io.github.rdilipkumar.companion.record.RecordingHelp
 import io.github.rdilipkumar.companion.record.ShizukuPhoneShell
-import io.github.rdilipkumar.companion.ui.panel.ChoiceCard
-import io.github.rdilipkumar.companion.ui.panel.CountdownCard
+import io.github.rdilipkumar.companion.ui.panel.CardActivity
 import io.github.rdilipkumar.companion.ui.panel.Overlay
 import io.github.rdilipkumar.companion.ui.panel.StopRecordingButton
 import io.github.rdilipkumar.companion.agent.tools.Connectors
@@ -51,6 +49,7 @@ import io.github.rdilipkumar.companion.connectors.data.QueryConnector
 import io.github.rdilipkumar.companion.connectors.files.FilesConnector
 import io.github.rdilipkumar.companion.connectors.phone.PhoneConnector
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 import io.github.rdilipkumar.companion.connectors.screen.ScreenConnector
 import io.github.rdilipkumar.companion.connectors.screen.ScreenService
 import io.github.rdilipkumar.companion.connectors.shell.ShellConnector
@@ -65,6 +64,7 @@ import io.github.rdilipkumar.companion.voice.options.CustomSpeechModels
 import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
 import io.github.rdilipkumar.companion.service.ApprovalNotice
 import io.github.rdilipkumar.companion.service.ModelReadyService
+import io.github.rdilipkumar.companion.service.RecordingService
 import io.github.rdilipkumar.companion.service.ReplyWorkService
 import io.github.rdilipkumar.companion.settings.AppSettings
 import io.github.rdilipkumar.companion.ui.panel.FloatingPanel
@@ -74,10 +74,10 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Holds what must outlive any one screen: the screens and the voice service share these. */
 class CompanionApp : Application() {
@@ -89,11 +89,9 @@ class CompanionApp : Application() {
   val memoryFolder: File by lazy { File(getExternalFilesDir(null) ?: filesDir, "Memory") }
   private val people by lazy { People(this) }
   private val picks by lazy { Picks(File(filesDir, "picked-people.json")) }
-  /** Only goes ahead where a Cancel button can be seen. */
-  val countdowns = Countdowns(canShow = { Overlay.possible(this) || appInFront })
+  val countdowns = Countdowns(isSeen = ::cardInSight)
   private val calls by lazy { CallConnector(this, people, picks, approvals, countdowns) }
   private var stopPill: Overlay? = null
-  private var card: Overlay? = null
   private val phoneShell by lazy { ShizukuPhoneShell(this, shellRunner, approvals, countdowns) { number -> calls.callNumber(number) } }
   val recording: Recording by lazy { Recording(this, scope, File(filesDir, "recording"), people, picks, phoneShell, recordingHelp) }
 
@@ -102,17 +100,19 @@ class CompanionApp : Application() {
 
     override suspend fun ask(prompt: String): String? = if (conversation.awake()) conversation.answerOnce(prompt) else null
 
-    override suspend fun showStop(): Boolean {
+    override suspend fun showStop(title: String): Boolean {
+      val notice = RecordingService.start(this@CompanionApp, title)
       // Shizuku can give Android's "display over other apps" itself, so there's no settings page to visit.
       if (!Overlay.canDraw(this@CompanionApp)) ShizukuShell.run(this@CompanionApp, "appops", "set", packageName, "SYSTEM_ALERT_WINDOW", "allow")
       panel.setWanted(false)
       val pill = Overlay(this@CompanionApp, Gravity.TOP or Gravity.END)
       val shown = pill.show(resources.displayMetrics.heightPixels / 3) { StopRecordingButton(onStop = { recording.stop() }, onMove = { pill.moveBy(it.toInt()) }) }
       if (shown) stopPill = pill else panel.setWanted(settings.panelOn.value)
-      return shown
+      return shown || notice
     }
 
     override fun hideStop() {
+      RecordingService.stop(this@CompanionApp)
       stopPill?.hide()
       stopPill = null
       panel.setWanted(settings.panelOn.value)
@@ -120,25 +120,30 @@ class CompanionApp : Application() {
 
     override fun goHome() = startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-    override fun openApp() = startActivity(Intent(this@CompanionApp, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    override fun openApp() {
+      startActivity(Intent(this@CompanionApp, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      scope.launch {
+        delay(CARD_MS)
+        if (!appInFront) openByShell(ComponentName(this@CompanionApp, MainActivity::class.java))
+      }
+    }
 
     override fun takenNames(): Set<String> = connectors.allToolNames()
   }
 
-  /** A countdown or a choice, over whatever app is open. One window for as long as it's needed: a tap on Cancel is lost if its window is replaced under the finger. */
-  private fun showCard(wanted: Boolean) {
-    card?.hide()
-    card = null
-    if (!wanted || !Overlay.possible(this)) return
-    val yPx = (CARD_TOP_DP * resources.displayMetrics.density).toInt()
-    card = Overlay(this, Gravity.TOP, fillWidth = true).takeIf { overlay ->
-      overlay.show(yPx) {
-        val countdown by countdowns.current.collectAsState()
-        val request by approvals.pending.collectAsState()
-        countdown?.let { CountdownCard(it, countdowns::cancel) }
-          ?: request?.takeIf { it.options.isNotEmpty() }?.let { choice -> ChoiceCard(choice) { approvals.pick(choice.id, it) } }
-      }
-    }
+  /** Brings the countdown or the choice in front of whatever app is open; false when the phone doesn't let it. */
+  private suspend fun cardInSight(): Boolean {
+    if (CardActivity.onScreen.value) return true
+    CardActivity.open(this)
+    return cardComes() || openByShell(CardActivity.name(this)) && cardComes()
+  }
+
+  private suspend fun cardComes(): Boolean = withTimeoutOrNull(CARD_MS) { CardActivity.onScreen.first { it } } ?: false
+
+  /** HyperOS stops apps from opening their own screens from the background; the shell may. */
+  private suspend fun openByShell(screen: ComponentName): Boolean {
+    if (ShizukuShell.state(this) != ShizukuState.READY) return false
+    return ShizukuShell.run(this, "am", "start", "-n", screen.flattenToString()).exitCode == 0
   }
 
   val customTools by lazy { CustomToolStore(File(filesDir, "tools.json")) }
@@ -262,15 +267,11 @@ class CompanionApp : Application() {
     }
     scope.launch { settings.panelOn.collect { panel.setWanted(it) } }
     scope.launch {
-      combine(countdowns.current, approvals.pending) { countdown, request -> countdown != null || request?.options?.isNotEmpty() == true }
-        .distinctUntilChanged().collect(::showCard)
-    }
-    scope.launch {
       approvals.pending.collect { request ->
         if (request == null) {
           approvalNotice.hide()
         } else if (request.options.isNotEmpty()) {
-          if (!Overlay.possible(this@CompanionApp)) Log.w("Companion", "A choice is waiting in the app")
+          if (!cardInSight()) approvals.pick(request.id, null)
         } else {
           panel.showQuestion()
           if (ScreenService.current.value == null) approvalNotice.show(request)
@@ -387,6 +388,6 @@ class CompanionApp : Application() {
   private companion object {
     const val TEST_ACTION = "io.github.rdilipkumar.companion.TEST"
     const val TOOL_ARGUMENT_PREFIX = "arg_"
-    const val CARD_TOP_DP = 48
+    const val CARD_MS = 1500L
   }
 }
