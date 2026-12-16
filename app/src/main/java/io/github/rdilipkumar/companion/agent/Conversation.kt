@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,6 +49,7 @@ private const val TAG = "Companion"
 
 // A short reply is the point of a spoken chat; this only stops a runaway one.
 private const val MAX_REPLY_TOKENS = 512
+private const val ONCE_TOKENS = 300
 /** Room for the model's thoughts too, when thinking is on: a thought cut short ends the reply with nothing in it. */
 private const val THINKING_TOKENS = 1024
 /** A step of an earlier reply is kept as one short line, so old results don't fill the model's memory. */
@@ -566,6 +568,25 @@ class Conversation(
   }
 
   fun instructionsForDisplay(): String = currentPrefix()
+
+  /** Loads the model when it's resting, and waits for it; false when there is none to wait for. */
+  suspend fun awake(): Boolean {
+    wake()
+    return brain.first { it !is BrainState.Loading && it !is BrainState.Resting } is BrainState.Ready
+  }
+
+  /** The model's answer to one [prompt] of the app's own, outside the chat. Steady, so the same recording gives the same script. */
+  suspend fun answerOnce(prompt: String): String = oneReplyAtATime.withLock {
+    val answer = StringBuilder()
+    try {
+      engine.generate(prompt, ONCE_TOKENS, temperature = 0f) {}.collect { answer.append(it) }
+    } finally {
+      // Its memory now holds this prompt, not the chat's instructions.
+      preparedPrefix = null
+      refreshSystemPrompt()
+    }
+    answer.toString().substringBefore("<turn|>")
+  }
 
   /** The calls that worked in this chat, newest last: save_tool only saves steps that ran. */
   fun triedCalls(): List<ToolCall> = _lines.value.flatMap { it.toolUses }.filterNot { ToolRunner.failed(it.result) }.map { it.call }

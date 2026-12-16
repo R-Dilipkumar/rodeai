@@ -28,7 +28,12 @@ import io.github.rdilipkumar.companion.agent.Countdowns
 import io.github.rdilipkumar.companion.connectors.people.CallConnector
 import io.github.rdilipkumar.companion.connectors.people.People
 import io.github.rdilipkumar.companion.connectors.people.Picks
+import io.github.rdilipkumar.companion.agent.ToolRunner
+import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import io.github.rdilipkumar.companion.record.PhoneScript
 import io.github.rdilipkumar.companion.record.Recording
+import io.github.rdilipkumar.companion.record.RecordingHelp
+import io.github.rdilipkumar.companion.record.ShizukuPhoneShell
 import io.github.rdilipkumar.companion.ui.panel.ChoiceCard
 import io.github.rdilipkumar.companion.ui.panel.CountdownCard
 import io.github.rdilipkumar.companion.ui.panel.Overlay
@@ -84,47 +89,49 @@ class CompanionApp : Application() {
   val memoryFolder: File by lazy { File(getExternalFilesDir(null) ?: filesDir, "Memory") }
   private val people by lazy { People(this) }
   private val picks by lazy { Picks(File(filesDir, "picked-people.json")) }
-  /** A cancel button over other apps needs screen control; without it, only the app's own screen can show one. */
-  val countdowns = Countdowns(canShow = { ScreenService.current.value != null || appInFront })
+  /** Only goes ahead where a Cancel button can be seen. */
+  val countdowns = Countdowns(canShow = { Overlay.possible(this) || appInFront })
+  private val calls by lazy { CallConnector(this, people, picks, approvals, countdowns) }
   private var stopPill: Overlay? = null
   private var card: Overlay? = null
-  val recording: Recording by lazy {
-    Recording(
-      context = this,
-      scope = scope,
-      file = File(filesDir, "recording/seen.jsonl"),
-      people = people,
-      picks = picks,
-      takenNames = { connectors.allToolNames() },
-      freeMemory = { conversation.rest() },
-      showStop = { service -> showStopPill(service) },
-      hideStop = {
-        stopPill?.hide()
-        stopPill = null
-        panel.setWanted(settings.panelOn.value)
-      },
-      openApp = { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-    )
-  }
+  private val phoneShell by lazy { ShizukuPhoneShell(this, shellRunner, approvals, countdowns) { number -> calls.callNumber(number) } }
+  val recording: Recording by lazy { Recording(this, scope, File(filesDir, "recording"), people, picks, phoneShell, recordingHelp) }
 
-  private fun showStopPill(service: ScreenService): Boolean {
-    panel.setWanted(false)
-    val pill = Overlay(this, service, Gravity.TOP or Gravity.END)
-    val shown = pill.show(service.resources.displayMetrics.heightPixels / 3) {
-      StopRecordingPill(onStop = { recording.stop() }, onMove = { pill.moveBy(it.toInt()) })
+  private val recordingHelp = object : RecordingHelp {
+    override suspend fun freeMemory() = conversation.rest()
+
+    override suspend fun ask(prompt: String): String? = if (conversation.awake()) conversation.answerOnce(prompt) else null
+
+    override suspend fun showStop(): Boolean {
+      // Shizuku can give Android's "display over other apps" itself, so there's no settings page to visit.
+      if (!Overlay.canDraw(this@CompanionApp)) ShizukuShell.run(this@CompanionApp, "appops", "set", packageName, "SYSTEM_ALERT_WINDOW", "allow")
+      panel.setWanted(false)
+      val pill = Overlay(this@CompanionApp, Gravity.TOP or Gravity.END)
+      val shown = pill.show(resources.displayMetrics.heightPixels / 3) { StopRecordingPill(onStop = { recording.stop() }, onMove = { pill.moveBy(it.toInt()) }) }
+      if (shown) stopPill = pill else panel.setWanted(settings.panelOn.value)
+      return shown
     }
-    if (shown) stopPill = pill else panel.setWanted(settings.panelOn.value)
-    return shown
+
+    override fun hideStop() {
+      stopPill?.hide()
+      stopPill = null
+      panel.setWanted(settings.panelOn.value)
+    }
+
+    override fun goHome() = startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    override fun openApp() = startActivity(Intent(this@CompanionApp, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    override fun takenNames(): Set<String> = connectors.allToolNames()
   }
 
   /** A countdown or a choice, over whatever app is open. One window for as long as it's needed: a tap on Cancel is lost if its window is replaced under the finger. */
   private fun showCard(wanted: Boolean) {
     card?.hide()
     card = null
-    val service = ScreenService.current.value ?: return
-    if (!wanted) return
+    if (!wanted || !Overlay.possible(this)) return
     val yPx = (CARD_TOP_DP * resources.displayMetrics.density).toInt()
-    card = Overlay(this, service, Gravity.TOP, fillWidth = true).takeIf { overlay ->
+    card = Overlay(this, Gravity.TOP, fillWidth = true).takeIf { overlay ->
       overlay.show(yPx) {
         val countdown by countdowns.current.collectAsState()
         val request by approvals.pending.collectAsState()
@@ -138,7 +145,7 @@ class CompanionApp : Application() {
   private val opener by lazy {
     ScreenOpener(
       this,
-      canOpenFromBackground = { ScreenService.current.value != null },
+      canOpenFromBackground = { Overlay.possible(this) },
       waitForApp = { appPackage -> ScreenService.current.value?.waitForApp(appPackage) ?: true },
     )
   }
@@ -162,7 +169,7 @@ class CompanionApp : Application() {
           saveChats = { settings.saveChats.value },
         ),
         PhoneConnector(this, actionLog),
-        CallConnector(this, people, picks, approvals, countdowns),
+        calls,
         QueryConnector(this),
         FilesConnector(approvals, Environment.getExternalStorageDirectory(), hasAccess = { Environment.isExternalStorageManager() }, changes = actionLog),
         ShellConnector(shellRunner),
@@ -177,7 +184,16 @@ class CompanionApp : Application() {
       settings,
     )
   }
-  val actionRunner by lazy { ActionRunner(shellRunner, opener, termux, packageName) { call -> conversation.runStep(call) } }
+  val actionRunner by lazy { ActionRunner(shellRunner, opener, termux, packageName, { call -> conversation.runStep(call) }, ::runScript) }
+
+  private suspend fun runScript(lines: List<String>): String {
+    val script = PhoneScript(phoneShell)
+    return lines.map { line ->
+      val said = script.run(line)
+      if (said.startsWith(ToolRunner.ERROR) || said.startsWith("Not on the screen")) throw ToolFailure("It stopped at \"${line.take(60)}\": ${said.removePrefix(ToolRunner.ERROR).trim()}")
+      said.ifEmpty { "Done." }
+    }.joinToString("\n")
+  }
 
   private fun savedToolsFor(label: String, pkg: String): List<String> = customTools.tools.value
     .filter { tool ->
@@ -254,7 +270,7 @@ class CompanionApp : Application() {
         if (request == null) {
           approvalNotice.hide()
         } else if (request.options.isNotEmpty()) {
-          if (ScreenService.current.value == null) Log.w("Companion", "A choice is waiting in the app")
+          if (!Overlay.possible(this@CompanionApp)) Log.w("Companion", "A choice is waiting in the app")
         } else {
           panel.showQuestion()
           if (ScreenService.current.value == null) approvalNotice.show(request)

@@ -39,7 +39,6 @@ class ScreenService : AccessibilityService() {
   @Volatile var onGesture: ((running: Boolean) -> Unit)? = null
   @Volatile var showTouches: () -> Boolean = { true }
   @Volatile private var marks: TouchMarks? = null
-  @Volatile private var watcher: ((AccessibilityEvent) -> Unit)? = null
 
   override fun onServiceConnected() {
     super.onServiceConnected()
@@ -60,7 +59,6 @@ class ScreenService : AccessibilityService() {
   fun otherAppInFront(): Boolean = topAppPackage().let { it != null && it != packageName }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-    if (event != null) watcher?.invoke(event)
     val now = SystemClock.uptimeMillis()
     lastEventAtMs = now
     val type = event?.eventType
@@ -89,7 +87,7 @@ class ScreenService : AccessibilityService() {
   suspend fun read(): String = withContext(Dispatchers.Default) {
     latestReadAtMs = SystemClock.uptimeMillis()
     val roots = appWindowRoots()
-    val trees = roots.mapNotNull { copy(it, 0, intArrayOf(MAX_NODES)) }
+    val trees = roots.mapNotNull(NodeCopy::of)
     val list = ScreenItems.limit(ScreenItems.of(trees))
     latest = list.items
     ScreenItems.render(roots.firstOrNull()?.packageName?.toString()?.let(::appLabel), list)
@@ -113,7 +111,7 @@ class ScreenService : AccessibilityService() {
   suspend fun stillShows(item: ScreenItem): Boolean = withContext(Dispatchers.Default) {
     val node = item.handle as? AccessibilityNodeInfo ?: return@withContext false
     if (!node.refresh() || !node.isVisibleToUser) return@withContext false
-    val snapshot = copy(node, 0, intArrayOf(MAX_NODES)) ?: return@withContext false
+    val snapshot = NodeCopy.of(node) ?: return@withContext false
     ScreenItems.of(listOf(snapshot)).firstOrNull()?.label == item.label
   }
 
@@ -240,36 +238,6 @@ class ScreenService : AccessibilityService() {
     return true
   }
 
-  /** Hands every event to [listener], presses and typing included, until called with null. */
-  fun watch(listener: ((AccessibilityEvent) -> Unit)?) {
-    watcher = listener
-    serviceInfo = serviceInfo.apply {
-      eventTypes = if (listener == null) eventTypes and WATCHED_TYPES.inv() else eventTypes or WATCHED_TYPES
-      notificationTimeout = if (listener == null) QUIET_EVENTS_MS else 0
-    }
-  }
-
-  fun copyOf(node: AccessibilityNodeInfo): ScreenNode? = copy(node, 0, intArrayOf(MAX_NODES))
-
-  /** Every window on the screen with what's in it, the topmost first. */
-  fun copyWindows(): List<ScreenWindow> = windows.sortedByDescending { it.layer }.map { window ->
-    val root = window.root
-    ScreenWindow(
-      packageName = root?.packageName?.toString(),
-      title = window.title?.toString(),
-      kind = when (window.type) {
-        AccessibilityWindowInfo.TYPE_APPLICATION -> WindowKind.APP
-        AccessibilityWindowInfo.TYPE_INPUT_METHOD -> WindowKind.KEYBOARD
-        AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> WindowKind.OVERLAY
-        else -> WindowKind.SYSTEM
-      },
-      bounds = Rect().also(window::getBoundsInScreen).toBox(),
-      root = root?.takeIf { window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { copy(it, 0, intArrayOf(MAX_NODES)) },
-    )
-  }
-
-  private fun Rect.toBox() = Box(left, top, right, bottom)
-
   private fun appWindowRoots(): List<AccessibilityNodeInfo> {
     val screenHeight = screenBounds().height()
     return windows.filter { window ->
@@ -279,32 +247,6 @@ class ScreenService : AccessibilityService() {
         else -> false
       }
     }.mapNotNull { it.root }.filter { it.packageName?.toString() != packageName }
-  }
-
-  @Suppress("DEPRECATION")
-  private fun copy(node: AccessibilityNodeInfo, depth: Int, budget: IntArray): ScreenNode? {
-    if (!node.isVisibleToUser || depth > MAX_DEPTH || budget[0]-- <= 0) return null
-    val children = (0 until node.childCount).mapNotNull { index -> node.getChild(index)?.let { copy(it, depth + 1, budget) } }
-    return ScreenNode(
-      text = node.text?.toString()?.takeUnless { node.isShowingHintText },
-      description = node.contentDescription?.toString(),
-      hint = node.hintText?.toString(),
-      viewId = node.viewIdResourceName,
-      className = node.className?.toString(),
-      clickable = node.isClickable,
-      longClickable = node.isLongClickable,
-      editable = node.isEditable,
-      checkable = node.isCheckable,
-      checked = node.isChecked,
-      scrollable = node.isScrollable,
-      enabled = node.isEnabled,
-      selected = node.isSelected,
-      password = node.isPassword,
-      focused = node.isFocused,
-      bounds = Rect().also(node::getBoundsInScreen).toBox(),
-      children = children,
-      handle = node,
-    )
   }
 
   private fun fresh(item: ScreenItem): AccessibilityNodeInfo {
@@ -329,9 +271,9 @@ class ScreenService : AccessibilityService() {
     var best: AccessibilityNodeInfo? = null
     var bestArea = 0
     var bestDepth = -1
-    val budget = intArrayOf(MAX_NODES)
+    val budget = intArrayOf(NodeCopy.MAX_NODES)
     fun walk(node: AccessibilityNodeInfo, depth: Int) {
-      if (!node.isVisibleToUser || depth > MAX_DEPTH || budget[0]-- <= 0) return
+      if (!node.isVisibleToUser || depth > NodeCopy.MAX_DEPTH || budget[0]-- <= 0) return
       if (node.isScrollable && canScroll(node, direction)) {
         val bounds = Rect().also(node::getBoundsInScreen)
         val area = bounds.width() * bounds.height()
@@ -375,7 +317,7 @@ class ScreenService : AccessibilityService() {
   }
 
   private fun labelOf(node: AccessibilityNodeInfo): String? {
-    val snapshot = copy(node, 0, intArrayOf(MAX_NODES)) ?: return null
+    val snapshot = NodeCopy.of(node) ?: return null
     return ScreenItems.of(listOf(snapshot)).firstOrNull()?.label?.takeIf { it.isNotEmpty() }
   }
 
@@ -440,13 +382,6 @@ class ScreenService : AccessibilityService() {
     private val _current = MutableStateFlow<ScreenService?>(null)
     val current: StateFlow<ScreenService?> = _current.asStateFlow()
 
-    /** Only while [watch] has a listener: the rest of the time the service doesn't see presses or typing. */
-    private const val WATCHED_TYPES = AccessibilityEvent.TYPE_VIEW_CLICKED or AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or
-      AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
-    /** The same as notificationTimeout in screen_service.xml. */
-    private const val QUIET_EVENTS_MS = 100L
-    private const val MAX_NODES = 800
-    private const val MAX_DEPTH = 40
     private const val MAX_PARENT_STEPS = 6
     private const val BIG_SYSTEM_WINDOW_SHARE = 0.3
     private const val TAP_MS = 60L

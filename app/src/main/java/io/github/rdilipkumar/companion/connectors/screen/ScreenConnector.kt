@@ -121,6 +121,11 @@ object RiskyActions {
 
   fun isRiskyTap(label: String): Boolean = riskyTap.containsMatchIn(label)
 
+  private val someone = Regex("\\b(send|call|post|share|reply|forward)\\b", RegexOption.IGNORE_CASE)
+
+  /** A tap that reaches another person, rather than paying for or removing something. */
+  fun reachesSomeone(label: String): Boolean = someone.containsMatchIn(label)
+
   private val permanentTap = Regex("\\b(delete|remov\\w*|erase|format|uninstall|reset|clear all|empty)\\b", RegexOption.IGNORE_CASE)
 
   /** A tap that can't be undone asks even with asking switched off. */

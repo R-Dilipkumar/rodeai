@@ -41,8 +41,3 @@ data class Scrolled(override val atMs: Long, val app: String) : Seen
 @Serializable
 @SerialName("screen")
 data class Showed(override val atMs: Long, val app: String, val name: String) : Seen
-
-/** The phone began an ordinary phone call the user made. */
-@Serializable
-@SerialName("call")
-data class CallBegan(override val atMs: Long) : Seen

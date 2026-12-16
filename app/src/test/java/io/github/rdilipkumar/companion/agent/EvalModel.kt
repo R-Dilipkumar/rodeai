@@ -55,6 +55,9 @@ class EvalModel(private val serverUrl: String, private val think: Boolean = fals
     return Step(call, before, problem, plainCall != null || promised, unreadable)
   }
 
+  /** The model's whole answer to [prompt], in words. */
+  fun write(prompt: String): String = complete(prompt).first
+
   fun countTokens(text: String): Int = post("tokenize", buildJsonObject { put("content", text) }).getValue("tokens").jsonArray.size
 
   private fun complete(prompt: String): Pair<String, Boolean> {

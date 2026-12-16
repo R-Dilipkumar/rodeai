@@ -4,6 +4,7 @@ import io.github.rdilipkumar.companion.connectors.screen.ScreenItems
 import io.github.rdilipkumar.companion.connectors.screen.ScreenNode
 import io.github.rdilipkumar.companion.connectors.screen.ScreenWindow
 import io.github.rdilipkumar.companion.connectors.screen.WindowKind
+import kotlin.math.abs
 import kotlinx.serialization.Serializable
 
 /** One button, row or field, described by what a person sees so it can be found again on another day. */
@@ -16,7 +17,13 @@ data class Spot(
   val kind: String = "",
   /** The words in the same row, for an icon that has none of its own. */
   val beside: List<String> = emptyList(),
+  /** A switch or checkbox: pressing it twice puts it back. */
+  val toggle: Boolean = false,
 )
+
+/** The app in front and the words on its screen. */
+@Serializable
+data class FrontScreen(val app: String, val words: List<String>)
 
 /** What a finger was on: the kind of window, and the button in it when one could be told. */
 @Serializable
@@ -24,6 +31,12 @@ data class UnderFinger(val window: WindowKind?, val app: String, val spot: Spot?
 
 object Spots {
   private const val MAX_BESIDE = 4
+  private const val SAME_WORDS = 40
+  private const val SOME_WORDS = 15
+  private const val SAME_ID = 12
+  private const val AROUND = 4
+  private const val SAME_KIND = 2
+  private const val PART_LETTERS = 4
 
   /** [windows] are topmost first, as the screen was just before the touch. */
   fun at(windows: List<ScreenWindow>, xPx: Int, yPx: Int): UnderFinger {
@@ -52,7 +65,9 @@ object Spots {
     val target = path.last()
     val label = plain(ScreenItems.of(listOf(target)).firstOrNull()?.label.orEmpty())
     val beside = path.dropLast(1).asReversed().map { row -> words(row).filter { it != label && it !in label } }.firstOrNull { it.isNotEmpty() }
-    return Spot(app, label, target.viewId.orEmpty(), target.className.orEmpty().substringAfterLast('.'), beside.orEmpty().take(MAX_BESIDE))
+    // A switch's own text is only its state, ON or OFF; its row says what it's for.
+    val name = if (!target.checkable) label else target.description?.let(::plain)?.ifEmpty { null } ?: beside?.firstOrNull() ?: label
+    return Spot(app, name, target.viewId.orEmpty(), target.className.orEmpty().substringAfterLast('.'), beside.orEmpty().filter { it != name }.take(MAX_BESIDE), target.checkable)
   }
 
   /** From the window down to the smallest thing at the point that can be pressed, else the smallest with words. */
@@ -69,9 +84,45 @@ object Spots {
     return smallest(::canPress) ?: smallest { !it.text.isNullOrBlank() || !it.description.isNullOrBlank() }.orEmpty()
   }
 
+  /**
+   * The thing on the screen now that [wanted] describes: its words first, then its ID, with the words around it and
+   * [near] (where it was) telling two alike apart. Null when nothing has its words or its ID.
+   */
+  fun find(windows: List<ScreenWindow>, wanted: Spot, near: Pair<Int, Int>? = null): ScreenNode? {
+    val label = wanted.label.lowercase()
+    fun score(path: List<ScreenNode>, app: String): Int {
+      val spot = spot(app, path)
+      val own = words(path.last()).map(String::lowercase) + spot.label.lowercase()
+      val words = when {
+        label.isEmpty() -> 0
+        label in own -> SAME_WORDS
+        own.any { it.isNotEmpty() && (label in it || it in label && it.length >= PART_LETTERS) } -> SOME_WORDS
+        else -> 0
+      }
+      val id = if (wanted.viewId.isNotEmpty() && wanted.viewId == spot.viewId) SAME_ID else 0
+      if (words == 0 && id == 0) return 0
+      return words + id + (if (wanted.kind.isNotEmpty() && wanted.kind == spot.kind) SAME_KIND else 0) + wanted.beside.count { it in spot.beside } * AROUND
+    }
+    val found = windows.filter { it.kind != WindowKind.KEYBOARD && it.kind != WindowKind.OVERLAY }.flatMap { window ->
+      val app = window.packageName.orEmpty()
+      window.root?.let { pressable(it, emptyList()) }.orEmpty().map { path -> path.last() to score(path, app) }
+    }.filter { it.second > 0 }
+    val best = found.maxOfOrNull { it.second } ?: return null
+    return found.filter { it.second == best }.map { it.first }.minByOrNull { node ->
+      val box = node.bounds
+      if (near == null || box == null) 0 else abs((box.left + box.right) / 2 - near.first) + abs((box.top + box.bottom) / 2 - near.second)
+    }
+  }
+
+  private fun pressable(node: ScreenNode, above: List<ScreenNode>): List<List<ScreenNode>> {
+    val path = above + node
+    return (if (canPress(node)) listOf(path) else emptyList()) + node.children.flatMap { pressable(it, path) }
+  }
+
   fun canPress(node: ScreenNode): Boolean = node.clickable || node.longClickable || node.checkable || node.editable
 
-  private fun words(node: ScreenNode): List<String> =
+  /** Everything written in [node] and inside it, top to bottom, never from a password field. */
+  fun words(node: ScreenNode): List<String> =
     if (node.password) emptyList()
     else (listOfNotNull(node.text?.let(::plain)?.ifEmpty { null } ?: node.description?.let(::plain)?.ifEmpty { null }) + node.children.flatMap(::words)).distinct()
 

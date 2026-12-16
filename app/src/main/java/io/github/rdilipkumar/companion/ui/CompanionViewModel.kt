@@ -28,6 +28,7 @@ import io.github.rdilipkumar.companion.connectors.custom.CustomAction
 import io.github.rdilipkumar.companion.connectors.custom.CustomTool
 import io.github.rdilipkumar.companion.connectors.custom.CustomTools
 import io.github.rdilipkumar.companion.connectors.shell.ShellRisk
+import io.github.rdilipkumar.companion.record.Draft
 import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.settings.ToolConfig
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
@@ -249,9 +250,15 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     return null
   }
 
-  suspend fun tryRecorded(tool: CustomTool, values: Map<String, String>): String {
+  /** A call is simply made, with its countdown; any other script is run, checked against the recording, and corrected. */
+  suspend fun tryRecorded(draft: Draft): String? {
+    val tool = draft.tool ?: return null
+    if (draft.story != null) {
+      recording.tryOut()
+      return null
+    }
     settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(askFirst = false))
-    return tryTool(toolFor(tool), values)
+    return tryTool(toolFor(tool), draft.example)
   }
 
   /** Saves [tool]; returns why it couldn't be saved, or null. */
@@ -269,7 +276,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
         CustomAction.LINK -> false
         CustomAction.INTENT, CustomAction.TERMUX -> true
         // Each step asks on its own when its tool needs it.
-        CustomAction.STEPS -> false
+        CustomAction.STEPS, CustomAction.SCRIPT -> false
       }
       // Made by hand, so it's checked: on, and asking only when it can change something.
       settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(on = true, askFirst = changes))

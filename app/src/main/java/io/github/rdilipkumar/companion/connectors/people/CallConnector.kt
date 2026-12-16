@@ -50,6 +50,11 @@ class CallConnector(
 
   private suspend fun call(said: String): String {
     val (name, number) = if (Links.isPhoneNumber(said)) said to Links.cleanNumber(said) else whoIs(said)
+    return callNumber(number, name)
+  }
+
+  /** Every call this app makes goes through here: never an emergency number, always with time to cancel. */
+  suspend fun callNumber(number: String, name: String = number): String {
     refuseEmergency(number)
     if (context.checkSelfPermission(android.Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
       throw ToolFailure("This app isn't allowed to make calls yet. The user can allow it in the Tools tab under What it can reach.")

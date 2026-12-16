@@ -25,6 +25,8 @@
   <uses-permission android:name="android.permission.READ_CALENDAR" />
   <!-- The call tool. Asked for only when the user sets it up in the Tools tab or saves a recorded call. -->
   <uses-permission android:name="android.permission.CALL_PHONE" />
+  <!-- The Stop button and the Cancel card over other apps, without accessibility. Shizuku switches it on when you first record. -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
   <uses-feature android:name="android.hardware.telephony" android:required="false" />
   <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
   <!-- find_app and look_inside must see every app to find which one can do a job; sideloaded, not on Play. -->

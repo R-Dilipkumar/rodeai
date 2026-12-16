@@ -25,6 +25,8 @@ enum class CustomAction {
   @SerialName("termux") TERMUX,
   /** Steps in order: each runs a built-in tool or another saved tool, and can use the results of the ones before it. */
   @SerialName("workflow") STEPS,
+  /** Lines for the phone's shell, plus open, press and type; see PhoneScript. */
+  @SerialName("script") SCRIPT,
 }
 
 @Serializable
@@ -65,13 +67,17 @@ object CustomTools {
     if (tool.description.length > MAX_DESCRIPTION_CHARS) add("Keep the description under $MAX_DESCRIPTION_CHARS characters.")
     if (tool.action == CustomAction.STEPS) addAll(Workflows.problems(tool.steps))
     if (tool.action != CustomAction.STEPS && tool.template.isBlank()) add("The command or link is empty.")
-    if (tool.template.length > MAX_TEMPLATE_CHARS) add("Keep the command or link under $MAX_TEMPLATE_CHARS characters.")
+    if (tool.action != CustomAction.SCRIPT && tool.template.length > MAX_TEMPLATE_CHARS) add("Keep the command or link under $MAX_TEMPLATE_CHARS characters.")
     if (tool.params.size > MAX_PARAMS) add("A tool can take at most $MAX_PARAMS values.")
     val names = tool.params.map { it.name }
     names.filter { !paramName.matches(it) }.forEach { add("The blank \"$it\" must be small letters, digits or _, starting with a letter.") }
     names.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { add("Two blanks are called $it.") }
     tool.params.filter { it.description.isBlank() }.forEach { add("Say what ${it.name.ifBlank { "each blank" }} is, so the chat knows what to give.") }
-    val used = if (tool.action == CustomAction.STEPS) Workflows.valuesUsed(tool.steps) else placeholders(tool.template)
+    val used = when (tool.action) {
+      CustomAction.STEPS -> Workflows.valuesUsed(tool.steps)
+      CustomAction.SCRIPT -> scriptBlanks(tool.template)
+      else -> placeholders(tool.template)
+    }
     used.filter { it !in names }.forEach { add("{$it} is in the ${what(tool)}, but there's no blank called $it.") }
     names.filter { it.isNotBlank() && it !in used }.forEach { add("The blank $it isn't used: put {$it} in the ${what(tool)}.") }
     if (tool.template.isNotBlank()) {
@@ -80,7 +86,7 @@ object CustomTools {
         CustomAction.LINK -> addAll(linkProblems(tool.template))
         CustomAction.INTENT -> addAll(intentProblems(tool.template))
         CustomAction.TERMUX -> addAll(termuxProblems(tool.template))
-        CustomAction.STEPS -> Unit
+        CustomAction.STEPS, CustomAction.SCRIPT -> Unit
       }
     }
   }
@@ -90,6 +96,7 @@ object CustomTools {
     CustomAction.LINK -> "link"
     CustomAction.INTENT -> "intent"
     CustomAction.STEPS -> "steps"
+    CustomAction.SCRIPT -> "script"
   }
 
   private fun intentProblems(template: String): List<String> = when {
@@ -131,6 +138,22 @@ object CustomTools {
     }
   }
 
+  private val breaksOut = Regex("[\"'`$\\\\;|&<>(){}\\n\\r]")
+
+  /** The script's lines with each {blank} filled in; {minutes*60} is the number the user gave, times 60. */
+  fun script(tool: CustomTool, values: Map<String, String>): List<String> = tool.template.lines().filter { it.isNotBlank() }.map { line ->
+    scriptBlank.replace(line) { match ->
+      val value = values[match.groupValues[1]] ?: throw ToolInputException("${match.groupValues[1]} is missing")
+      if (breaksOut.containsMatchIn(value)) throw ToolInputException("${match.groupValues[1]} can't hold quotes or signs like $ ; |")
+      val times = match.groupValues[2].toIntOrNull() ?: return@replace value
+      (value.trim().toIntOrNull() ?: throw ToolInputException("${match.groupValues[1]} must be a whole number, got \"$value\"")).times(times).toString()
+    }
+  }
+
+  private val scriptBlank = Regex("\\{([a-z][a-z0-9_]*)(?:\\*(\\d+))?\\}")
+
+  fun scriptBlanks(template: String): List<String> = scriptBlank.findAll(template).map { it.groupValues[1] }.distinct().toList()
+
   fun spec(tool: CustomTool): ToolSpec = ToolSpec(
     name = tool.name,
     description = tool.description,
@@ -141,11 +164,11 @@ object CustomTools {
     bringsOutsideText = if (tool.action == CustomAction.LINK || tool.action == CustomAction.INTENT) OutsideText.NONE else OutsideText.KEPT,
     sendsOut = when (tool.action) {
       // Termux runs any bash, curl included; steps can do anything their tools can.
-      CustomAction.LINK, CustomAction.INTENT, CustomAction.TERMUX, CustomAction.STEPS -> { _ -> true }
+      CustomAction.LINK, CustomAction.INTENT, CustomAction.TERMUX, CustomAction.STEPS, CustomAction.SCRIPT -> { _ -> true }
       CustomAction.SHELL -> { _ -> ShellPolicy.sendsOut(tool.template) }
     },
     needs = when (tool.action) {
-      CustomAction.SHELL -> setOf(Need.SHIZUKU)
+      CustomAction.SHELL, CustomAction.SCRIPT -> setOf(Need.SHIZUKU)
       CustomAction.TERMUX -> setOf(Need.TERMUX)
       CustomAction.LINK, CustomAction.INTENT, CustomAction.STEPS -> emptySet()
     },
@@ -159,6 +182,7 @@ object CustomTools {
     CustomAction.INTENT -> listOf("Send ${Regex("package=([\\w.]+)").find(tool.template)?.groupValues?.get(1) ?: "an app"} an intent: ${tool.template}")
     CustomAction.SHELL -> listOf("Run the shell command: ${tool.template}")
     CustomAction.TERMUX -> listOf("Run in Termux: ${tool.template}")
+    CustomAction.SCRIPT -> tool.template.lines().filter { it.isNotBlank() }
   }
 
   fun plainStep(step: WorkflowStep): String {
@@ -200,6 +224,7 @@ object CustomTools {
     return when (tool.action) {
       CustomAction.SHELL -> "Phone (shell)"
       CustomAction.TERMUX -> "Termux"
+      CustomAction.SCRIPT -> ""
       CustomAction.STEPS -> tool.steps.firstNotNullOfOrNull { it.values["app"] ?: it.values["target"]?.takeIf { t -> !Doors.isAddress(t) } } ?: ""
       CustomAction.LINK, CustomAction.INTENT -> {
         val afterScheme = template.substringAfter("://", "")

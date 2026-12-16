@@ -9,6 +9,7 @@ import io.github.rdilipkumar.companion.agent.Approvals
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import io.github.rdilipkumar.companion.connectors.phone.ShellResult
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
 import io.github.rdilipkumar.companion.connectors.screen.ScreenService
 
@@ -20,39 +21,51 @@ class ShellConnector(private val runner: ShellRunner) : Connector {
   override val description =
     "Runs Android shell commands through Shizuku, with the same access as adb, to switch settings and close apps in one " +
       "step. Needs Shizuku set up. Reading runs at once and changes are listed under the reply. Deleting, uninstalling, " +
-      "raw taps, calls and unknown commands ask you first. Turning off USB debugging, lock screen changes and factory " +
+      "raw taps, calls, unknown commands and scripts that can't be checked ask you first. Turning off USB debugging, lock screen changes and factory " +
       "reset never run."
   override val onByDefault = true
 
   override suspend fun promptAddition(): String = ShellTools.GUIDE
 
   override val tools = listOf(
-    Tool(ShellTools.run) { runner.run(ShellPolicy.split(it.text("command")), it.textOrNull("find")) },
+    Tool(ShellTools.run) { runner.run(it.text("command"), it.textOrNull("find")) },
   )
 }
 
-/** Runs shell commands through Shizuku under [ShellPolicy]: the Shell tool and the user's own shell tools share it. */
+/** Runs shell commands and scripts through Shizuku under [ShellPolicy]: the Shell tool and the user's own shell tools share it. */
 class ShellRunner(private val context: Context, private val approvals: Approvals) {
   private val packages = InstalledPackages(context)
 
   fun verdict(command: List<String>): ShellVerdict = ShellPolicy.judge(command, packages)
 
+  suspend fun run(text: String, find: String?): String {
+    if (!ShellScript.isScript(text)) return run(ShellPolicy.split(text), find)
+    allow(text, ShellScript.judge(text, packages), stepAside = false)
+    return output(text, ShizukuShell.script(context, text), find)
+  }
+
   suspend fun run(command: List<String>, find: String?): String {
     val shown = command.joinToString(" ")
-    val verdict = verdict(command)
+    allow(shown, verdict(command), stepAside = command.first() == "input")
+    markRawTap(command)
+    return output(shown, ShizukuShell.run(context, *command.toTypedArray()), find)
+  }
+
+  private suspend fun allow(shown: String, verdict: ShellVerdict, stepAside: Boolean) {
     Log.i(TAG, "Shell \"$shown\": ${verdict.risk}, ${verdict.reason}")
     when (verdict.risk) {
       ShellRisk.BLOCKED -> throw ToolFailure("\"$shown\" never runs from the companion: ${verdict.reason}. The user can run it themselves in a shell app.")
       ShellRisk.DANGER -> {
-        if (!approvals.ask("Run \"$shown\"? ${verdict.warning}", always = verdict.alwaysAsk, stepAside = command.first() == "input")) {
+        if (!approvals.ask("Run \"$shown\"? ${verdict.warning}", always = verdict.alwaysAsk, stepAside = stepAside)) {
           throw ToolFailure("The user said no or didn't answer, so \"$shown\" didn't run.")
         }
-        if (command.first() == "input") ScreenService.current.value?.waitForOtherAppInFront()
+        if (stepAside) ScreenService.current.value?.waitForOtherAppInFront()
       }
       ShellRisk.READ, ShellRisk.CHANGE -> Unit
     }
-    markRawTap(command)
-    val result = ShizukuShell.run(context, *command.toTypedArray())
+  }
+
+  private fun output(shown: String, result: ShellResult, find: String?): String {
     if (result.exitCode != 0) throw ToolFailure("\"$shown\" failed (exit code ${result.exitCode}): ${ShellOutput.failure(result.output)}")
     return ShellOutput.shown(result.output, find)
   }

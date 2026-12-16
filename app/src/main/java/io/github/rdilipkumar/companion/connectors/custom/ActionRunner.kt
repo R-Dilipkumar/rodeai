@@ -16,6 +16,8 @@ class ActionRunner(
   private val ownPackage: String,
   /** Runs one workflow step with every check a call from the model gets. */
   private val runStep: suspend (ToolCall) -> String,
+  /** Runs the lines of a recorded script, each with the same safety checks. */
+  private val runScript: suspend (List<String>) -> String,
 ) {
   suspend fun run(tool: CustomTool, arguments: ToolArguments): String {
     val values = tool.params.associate { it.name to arguments.text(it.name) }
@@ -44,6 +46,7 @@ class ActionRunner(
       }
       CustomAction.TERMUX -> termux.run(CustomTools.termuxCommand(tool, values))
       CustomAction.STEPS -> Workflows.run(tool, values, runStep)
+      CustomAction.SCRIPT -> runScript(CustomTools.script(tool, values))
     }
   }
 }

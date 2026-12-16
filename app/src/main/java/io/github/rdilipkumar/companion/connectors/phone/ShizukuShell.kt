@@ -43,6 +43,7 @@ object ShizukuShell {
   private const val TAG = "Companion"
   private const val REQUEST_CODE = 4107
   private const val RUN_TIMEOUT_S = 15L
+  private const val SCRIPT_TIMEOUT_S = 60L
   private const val READER_JOIN_MS = 2000L
   private const val WAIT_STEP_MS = 200L
 
@@ -107,13 +108,23 @@ object ShizukuShell {
     return result
   }
 
+  /** Runs [script] in Android's own sh. Check it with ShellScript first. */
+  suspend fun script(context: Context, script: String): ShellResult {
+    val result = runOnce(context, "sh", "-c", script, timeoutS = SCRIPT_TIMEOUT_S)
+    recorder?.command(script, result, currentCoroutineContext()[LogPlace])
+    return result
+  }
+
+  /** Runs one of this app's own fixed scripts that only look at the phone, so the log doesn't fill up with them. */
+  suspend fun quietly(context: Context, script: String): ShellResult = runOnce(context, "sh", "-c", "$script\n", timeoutS = SCRIPT_TIMEOUT_S)
+
   /** Starts a command that keeps writing until it's destroyed, like a log. The caller reads and destroys it. */
   fun open(context: Context, vararg command: String): ShizukuRemoteProcess {
     state(context).tellUser?.let { throw ToolFailure(it) }
     return start(arrayOf(*command))
   }
 
-  private suspend fun runOnce(context: Context, vararg command: String): ShellResult = withContext(Dispatchers.IO) {
+  private suspend fun runOnce(context: Context, vararg command: String, timeoutS: Long = RUN_TIMEOUT_S): ShellResult = withContext(Dispatchers.IO) {
     state(context).tellUser?.let { throw ToolFailure(it) }
     val words = command.joinToString(" ")
     val process = start(arrayOf(*command))
@@ -122,10 +133,10 @@ object ShizukuShell {
       val err = StringBuilder()
       val outReader = readInBackground("shell-out", out) { process.inputStream }
       val errReader = readInBackground("shell-err", err) { process.errorStream }
-      val giveUpAt = System.currentTimeMillis() + RUN_TIMEOUT_S * 1000
+      val giveUpAt = System.currentTimeMillis() + timeoutS * 1000
       while (!process.waitForTimeout(WAIT_STEP_MS, TimeUnit.MILLISECONDS)) {
         ensureActive()
-        if (System.currentTimeMillis() > giveUpAt) throw ToolFailure("$words took longer than $RUN_TIMEOUT_S s, so it was stopped.")
+        if (System.currentTimeMillis() > giveUpAt) throw ToolFailure("$words took longer than $timeoutS s, so it was stopped.")
       }
       outReader.join(READER_JOIN_MS)
       errReader.join(READER_JOIN_MS)

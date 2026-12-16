@@ -17,3 +17,6 @@
 -keepclassmembers class rikka.shizuku.Shizuku {
     private static rikka.shizuku.ShizukuRemoteProcess newProcess(java.lang.String[], java.lang.String[], java.lang.String);
 }
+
+# Started by name from the shell through Shizuku (app_process), never called from the app's own code.
+-keep class io.github.rdilipkumar.companion.record.shell.ShellHands { public static void main(java.lang.String[]); }

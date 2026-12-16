@@ -99,19 +99,6 @@ class RecordedStepsTest {
   }
 
   @Test
-  fun `hanging up, and the app returning to its first screen, change nothing`() {
-    val seen = listOf(
-      Showed(0, dialer, "Main"),
-      touch(1000, spot("Call Mom")),
-      CallBegan(1500),
-      Showed(1600, dialer, "InCall"),
-      touch(9000, spot("End call")),
-      Showed(9300, dialer, "Main"),
-    )
-    assertEquals(listOf(OpenApp(dialer), Tap(spot("Call Mom"))), steps.of(seen))
-  }
-
-  @Test
   fun `a screen that closes by itself after saving keeps its steps`() {
     val seen = listOf(
       Showed(0, dialer, "List"),
@@ -130,6 +117,33 @@ class RecordedStepsTest {
     val field = spot("", id = "$dialer:id/field")
     val seen = listOf(somewhere(1000), Typed(1100, field, "mom"), somewhere(3000), somewhere(5000), Clicked(5100, spot("Call")))
     assertEquals(listOf(OpenApp(dialer), Type(field, "mom"), UnknownTap(dialer), Tap(spot("Call"))), steps.of(seen))
+  }
+
+  @Test
+  fun `a switch flipped back and forth counts once, a button pressed three times counts three times`() {
+    val switch = spot("Dark theme").copy(toggle = true)
+    val more = spot("Add 1 minute")
+    fun presses(of: Spot, times: Int) = steps.of((1..times).map { touch(it * 1000L, of) })
+    assertEquals(listOf(OpenApp(dialer), Tap(switch)), presses(switch, 3))
+    assertEquals(listOf(OpenApp(dialer)), presses(switch, 2))
+    assertEquals(listOf(OpenApp(dialer), Tap(more), Tap(more), Tap(more)), presses(more, 3))
+  }
+
+  @Test
+  fun `a switch is named by its row, not by ON or OFF`() {
+    val switch = ScreenNode(text = "ON", checkable = true, clickable = true, className = "android.widget.Switch", bounds = Box(900, 0, 1000, 100))
+    val row = ScreenNode(bounds = Box(0, 0, 1000, 100), children = listOf(ScreenNode(text = "Use location", bounds = Box(0, 0, 800, 100)), switch))
+    val spot = Spots.at(listOf(ScreenWindow(dialer, null, WindowKind.APP, Box(0, 0, 1000, 2000), row)), 950, 50).spot
+    assertEquals(Spot(dialer, "Use location", kind = "Switch", toggle = true), spot)
+  }
+
+  @Test
+  fun `the key that typed nothing and brought up a page was Enter`() {
+    val bar = spot("", id = "$dialer:id/url")
+    fun key(atMs: Long) = touch(atMs, null, WindowKind.KEYBOARD)
+    val typed = listOf(key(1000), Typed(1050, bar, "a"), key(1400), Typed(1450, bar, "ab"))
+    assertEquals(listOf(OpenApp(dialer), Type(bar, "ab"), Enter(dialer)), steps.of(typed + key(3000) + Showed(3600, dialer, "Page")))
+    assertEquals(listOf(OpenApp(dialer), Type(bar, "ab")), steps.of(typed + key(3000)))
   }
 
   @Test

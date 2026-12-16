@@ -16,6 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,15 +43,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 import io.github.rdilipkumar.companion.record.RecordingState
 import io.github.rdilipkumar.companion.record.ToolMaker
+import io.github.rdilipkumar.companion.connectors.custom.CustomAction
 import io.github.rdilipkumar.companion.ui.panel.CountdownCard
+import io.github.rdilipkumar.companion.ui.panel.Overlay
 import kotlinx.coroutines.launch
 
 /** Names the new tool and starts recording it. */
 @Composable
 fun RecordDialog(viewModel: CompanionViewModel, startName: String = "", onClose: () -> Unit) {
   val context = LocalContext.current
-  val screenControl by viewModel.screenControl.collectAsStateWithLifecycle()
   val shizuku by viewModel.shizuku.collectAsStateWithLifecycle()
+  val scope = rememberCoroutineScope()
+  var starting by remember { mutableStateOf(false) }
   var name by rememberSaveable { mutableStateOf(startName) }
   var problem by remember { mutableStateOf<String?>(null) }
   AlertDialog(
@@ -58,23 +64,25 @@ fun RecordDialog(viewModel: CompanionViewModel, startName: String = "", onClose:
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Name it, tap Record, then do the job once by hand. Tap Stop when you're done.", fontSize = 14.sp, lineHeight = 20.sp)
         OutlinedTextField(name, { name = it }, label = { Text("Like: call my mom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        if (screenControl == null) {
-          Text("It needs Screen control to see what you tap.", fontSize = 13.sp, color = harness.heavy)
-          TextButton(onClick = { openScreenControlSettings(context) }) { Text("Turn on Screen control") }
-        } else if (shizuku != ShizukuState.READY) {
-          Text("Shizuku isn't running, so taps in some apps will show as unknown.", fontSize = 13.sp, color = harness.ink2)
+        if (shizuku != ShizukuState.READY) {
+          Text("It needs Shizuku to see what you do and to run the script.", fontSize = 13.sp, color = harness.heavy)
+          TextButton(onClick = { if (shizuku == ShizukuState.NEEDS_ALLOW) viewModel.allowShizuku() else openShizuku(context) }) { Text("Set up Shizuku") }
         }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
       }
     },
     confirmButton = {
       Button(
-        enabled = name.isNotBlank() && screenControl != null,
+        enabled = name.isNotBlank() && shizuku == ShizukuState.READY && !starting,
         onClick = {
-          problem = viewModel.recording.start(name.trim())
-          if (problem == null) onClose()
+          starting = true
+          scope.launch {
+            problem = viewModel.recording.start(name.trim())
+            starting = false
+            if (problem == null) onClose()
+          }
         },
-      ) { Text("Record") }
+      ) { Text(if (starting) "Starting…" else "Record") }
     },
     dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
   )
@@ -84,6 +92,14 @@ fun RecordDialog(viewModel: CompanionViewModel, startName: String = "", onClose:
 @Composable
 fun RecordingReview(viewModel: CompanionViewModel) {
   val state by viewModel.recording.state.collectAsStateWithLifecycle()
+  (state as? RecordingState.Reading)?.let { reading ->
+    Dialog(onDismissRequest = {}) {
+      SurfaceCard {
+        Text(reading.doing, fontSize = 16.sp, color = harness.ink)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+      }
+    }
+  }
   val review = state as? RecordingState.Review ?: return
   val draft = review.draft
   val context = LocalContext.current
@@ -91,7 +107,7 @@ fun RecordingReview(viewModel: CompanionViewModel) {
   var recordAgain by remember { mutableStateOf(false) }
   var showSteps by rememberSaveable { mutableStateOf(false) }
   var running by remember { mutableStateOf(false) }
-  var result by remember(draft) { mutableStateOf<String?>(null) }
+  var result by remember { mutableStateOf<String?>(null) }
   var afterAllowed by remember { mutableStateOf<(() -> Unit)?>(null) }
   val askCalls = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
     if (granted) afterAllowed?.invoke() else result = "Without permission to make calls it can't call anyone."
@@ -138,8 +154,11 @@ fun RecordingReview(viewModel: CompanionViewModel) {
           draft.steps.forEachIndexed { index, step ->
             Text("${index + 1}. ${ToolMaker.plain(step)}", fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2)
           }
+          draft.tool?.takeIf { it.action == CustomAction.SCRIPT }?.let { tool ->
+            SelectionContainer { Text(tool.template, fontSize = 12.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace, color = harness.ink) }
+          }
         }
-        result?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = harness.ink) }
+        (result ?: review.tried)?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = harness.ink) }
         draft.tool?.let { tool ->
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !running, onClick = { withCalls { viewModel.saveRecorded(tool)?.let { result = it } } }) { Text("Save") }
@@ -149,7 +168,7 @@ fun RecordingReview(viewModel: CompanionViewModel) {
                 withCalls {
                   running = true
                   scope.launch {
-                    result = viewModel.tryRecorded(tool, draft.example)
+                    result = viewModel.tryRecorded(draft)
                     running = false
                   }
                 }
@@ -166,12 +185,11 @@ fun RecordingReview(viewModel: CompanionViewModel) {
   }
 }
 
-/** The countdown inside the app, for when screen control can't put it over other apps. */
+/** The countdown inside the app, for when it can't be shown over other apps. */
 @Composable
 fun CountdownInApp(viewModel: CompanionViewModel) {
   val countdown by viewModel.countdowns.current.collectAsStateWithLifecycle()
-  val screenControl by viewModel.screenControl.collectAsStateWithLifecycle()
   val shown = countdown ?: return
-  if (screenControl != null) return
+  if (Overlay.possible(LocalContext.current)) return
   Dialog(onDismissRequest = viewModel.countdowns::cancel) { CountdownCard(shown, viewModel.countdowns::cancel) }
 }

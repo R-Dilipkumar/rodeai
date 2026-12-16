@@ -10,14 +10,15 @@ import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 object ShellTools {
   val run = ToolSpec(
     name = "shell",
-    description = "Runs one Android shell command on this phone with adb-level access and returns its output. Use it to " +
+    description = "Runs a shell command or a small script on this phone with adb-level access and returns its output. Use it to " +
       "switch Wi-Fi, Bluetooth, Do Not Disturb or dark mode on or off, to close an app, and to read or change anything " +
       "else on the phone that your other tools can't: any setting, even developer options (settings get or put), how a " +
       "part of the phone is doing (dumpsys), phone properties (getprop), and apps (pm, am).",
     params = listOf(
       ToolParam(
         "command", ParamType.TEXT,
-        "One command with its arguments. No pipes, ; or &&. Wi-Fi: svc wifi enable, svc wifi disable. Bluetooth: svc " +
+        "One command, or a script in Android's sh: pipes, ;, &&, variables, loops, if and \$(...) work, with grep, awk, sed and " +
+          "sort; there is no curl or python. Wi-Fi: svc wifi enable, svc wifi disable. Bluetooth: svc " +
           "bluetooth enable, svc bluetooth disable. Do Not Disturb on: cmd notification set_dnd priority. Do Not Disturb " +
           "off: cmd notification set_dnd off. Dark mode: cmd uimode night yes, cmd uimode night no. Silent mode: cmd audio " +
           "set-ringer-mode SILENT or NORMAL. Close an app: am " +

@@ -20,6 +20,11 @@ data class Tap(val spot: Spot, val hold: Boolean = false) : RecordedStep
 @SerialName("type")
 data class Type(val field: Spot, val text: String) : RecordedStep
 
+/** The keyboard's own Search, Go or Enter key. */
+@Serializable
+@SerialName("enter")
+data class Enter(val app: String) : RecordedStep
+
 /** A password field: what went in was never read, so the user types it themselves each time. */
 @Serializable
 @SerialName("password")
@@ -35,13 +40,14 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
   private class Timed(val atMs: Long, val step: RecordedStep)
 
   fun of(seen: List<Seen>): List<RecordedStep> {
-    // Once the call has begun the job is done: hanging up isn't part of it.
-    val callAtMs = seen.filterIsInstance<CallBegan>().minOfOrNull { it.atMs } ?: Long.MAX_VALUE
-    val inOrder = seen.filter { it.atMs < callAtMs }.sortedBy { it.atMs }
+    val inOrder = seen.sortedBy { it.atMs }
     val screens = inOrder.filterIsInstance<Showed>()
-    val done = (taps(inOrder) + typing(inOrder)).sortedBy { it.atMs }
-    return withoutFieldTaps(withOpens(withoutDetours(done, screens, backs(inOrder)), screens))
+    val done = (taps(inOrder) + typing(inOrder) + enters(inOrder)).sortedBy { it.atMs }
+    return withoutFieldTaps(withoutFlips(withOpens(withoutDetours(done, screens, backs(inOrder)), screens)))
   }
+
+  /** When the user last did something that's part of the job, null when they did nothing. */
+  fun lastAtMs(seen: List<Seen>): Long? = (taps(seen) + typing(seen) + enters(seen)).maxOfOrNull { it.atMs }
 
   private fun taps(seen: List<Seen>): List<Timed> {
     val clicks = seen.filterIsInstance<Clicked>().filter { it.spot.app != ownPackage }
@@ -96,6 +102,19 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
     }
   }
 
+  /** The last key after typing that typed nothing and brought something up was Enter, whatever the keyboard calls it. */
+  private fun enters(seen: List<Seen>): List<Timed> {
+    val typed = seen.filterIsInstance<Typed>().filter { it.field.app != ownPackage }
+    val keys = seen.filterIsInstance<Touched>().filter { it.under.window == WindowKind.KEYBOARD }
+    return keys.mapIndexedNotNull { index, key ->
+      val before = typed.lastOrNull { it.atMs <= key.atMs } ?: return@mapIndexedNotNull null
+      val typedIt = typed.any { it.atMs in key.atMs..key.atMs + KEY_WAIT_MS + (key.heldMs ?: 0) }
+      val another = keys.getOrNull(index + 1)?.let { it.atMs - key.atMs < ENTER_WAIT_MS } ?: false
+      val broughtUp = seen.any { (it is Showed || it is Scrolled) && it.atMs in key.atMs..key.atMs + ENTER_WAIT_MS }
+      if (typedIt || another || !broughtUp) null else Timed(key.atMs, Enter(before.field.app))
+    }
+  }
+
   private fun sameField(a: Spot, b: Spot): Boolean = a.app == b.app && a.viewId == b.viewId && a.kind == b.kind
 
   /** When the user went back, by a swipe from the edge or the back button. */
@@ -134,6 +153,17 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
     return result
   }
 
+  /** A switch flipped back and forth counts for where it ended up: once, or not at all. */
+  private fun withoutFlips(steps: List<RecordedStep>): List<RecordedStep> {
+    val kept = mutableListOf<RecordedStep>()
+    for (step in steps) {
+      val last = kept.lastOrNull()
+      val flipsBack = step is Tap && last is Tap && step.spot.toggle && last.spot.toggle && step.spot.app == last.spot.app && step.spot.label == last.spot.label
+      if (flipsBack) kept.removeAt(kept.lastIndex) else kept += step
+    }
+    return kept
+  }
+
   /** Tapping into a field and then typing in it is one step. */
   private fun withoutFieldTaps(steps: List<RecordedStep>): List<RecordedStep> = steps.filterIndexed { index, step ->
     val next = steps.getOrNull(index + 1)
@@ -146,6 +176,7 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
     is Type -> step.field.app
     is UnknownTap -> step.app
     is Secret -> step.app
+    is Enter -> step.app
   }
 
   private companion object {
@@ -154,6 +185,7 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
     const val SAME_CLICK_MS = 60L
     const val SCROLL_WAIT_MS = 700L
     const val KEY_WAIT_MS = 700L
+    const val ENTER_WAIT_MS = 3000L
     const val HOLD_MS = 450L
     const val SWIPE_PX = 40
     const val BACK_WAIT_MS = 1500L

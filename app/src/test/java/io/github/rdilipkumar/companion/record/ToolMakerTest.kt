@@ -1,10 +1,13 @@
 package io.github.rdilipkumar.companion.record
 
+import io.github.rdilipkumar.companion.agent.tools.ToolInputException
+import io.github.rdilipkumar.companion.connectors.custom.CustomTools
 import io.github.rdilipkumar.companion.connectors.custom.WorkflowStep
 import io.github.rdilipkumar.companion.connectors.people.PeopleMatcher
 import io.github.rdilipkumar.companion.connectors.people.Person
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,9 +28,21 @@ class ToolMakerTest {
     tap("Call", "Mom", "Mobile +15550100002"),
   )
 
+  private fun story(title: String, steps: List<RecordedStep> = byHand, vararg changes: Change) =
+    Story(title, steps, changes.toList(), "x/.Y", listOf("Timer", "Start"), emptyMap())
+
+  private fun draftCall(title: String, number: String = "+15550100002", among: List<Person> = people) = ToolMaker.draftCall(title, byHand, number, among, setOf("call"))
+
+  @Test
+  fun `the phone's call history says who was called`() {
+    val calls = listOf(Change("setting system x", "1", "2"), Change("phone call #16", null, "number=+15550100002, name=Mom, type=2"))
+    assertEquals("+15550100002", ToolMaker.calledNumber(calls))
+    assertNull(ToolMaker.calledNumber(listOf(Change("phone call #17", null, "number=+15550100002, name=Mom, type=3"))))
+  }
+
   @Test
   fun `a recorded call becomes one direct call, with the name as the blank and the right mom`() {
-    val draft = ToolMaker.draft("call my mom", byHand, calledSomeone = true, people = people, takenNames = setOf("call"))
+    val draft = draftCall("call my mom")
     assertEquals("call_name", draft.tool?.name)
     assertEquals(listOf(WorkflowStep("call", mapOf("who" to "{name}"))), draft.tool?.steps)
     assertEquals(Called("mom", myMom, "+15550100002"), draft.called)
@@ -35,19 +50,36 @@ class ToolMakerTest {
   }
 
   @Test
-  fun `two contacts that can't be told apart are asked about, not guessed`() {
-    val noNumbers = listOf(OpenApp("dialer"), Type(Spot("dialer"), "mom"), tap("Mom"), tap("Call", "Mom"))
-    val draft = ToolMaker.draft("call my mom", noNumbers, calledSomeone = true, people = people, takenNames = emptySet())
+  fun `one number shared by two contacts is asked about, not guessed`() {
+    val draft = draftCall("call my mom", among = listOf(myMom, Person(9, "z", "Home", myMom.numbers)))
     assertNull(draft.tool)
-    assertEquals(listOf(friendsMom, myMom), draft.whoWasIt.map { it.person })
+    assertEquals(listOf("Mom", "Home"), draft.whoWasIt.map { it.person.name })
   }
 
   @Test
-  fun `a name that doesn't say who keeps the person fixed`() {
-    val draft = ToolMaker.draft("ring home", byHand, calledSomeone = true, people = people, takenNames = emptySet())
-    assertEquals("ring_home", draft.tool?.name)
-    assertEquals(listOf(WorkflowStep("call", mapOf("who" to "Mom"))), draft.tool?.steps)
-    assertTrue(draft.tool!!.params.isEmpty())
+  fun `a name that doesn't say who keeps the person fixed, and an unknown number stays a number`() {
+    assertEquals(listOf(WorkflowStep("call", mapOf("who" to "Mom"))), draftCall("ring home").tool?.steps)
+    assertEquals(listOf(WorkflowStep("call", mapOf("who" to "+15550109999"))), draftCall("ring the shop", "+15550109999").tool?.steps)
+  }
+
+  @Test
+  fun `minutes in the name become a blank, and fill in as seconds`() {
+    val line = "am start -a android.intent.action.SET_TIMER --ei android.intent.extra.alarm.LENGTH 300 --ez android.intent.extra.alarm.SKIP_UI true"
+    for (title in listOf("set a 5 minute timer", "five minutes timer")) {
+      val tool = ToolMaker.script(story(title, emptyList()), listOf(line), emptySet()).tool!!
+      assertTrue(tool.template, "LENGTH {minutes*60} " in tool.template)
+      assertEquals(listOf(line), CustomTools.script(tool, mapOf("minutes" to "5")))
+      assertTrue("LENGTH 600 " in CustomTools.script(tool, mapOf("minutes" to "10")).single())
+      assertEquals(emptyList<String>(), CustomTools.problems(tool, emptySet()))
+    }
+  }
+
+  @Test
+  fun `a value can't break out of its place in a script`() {
+    val tool = ToolMaker.script(story("note milk", listOf(Type(Spot("notes"), "milk"))), listOf("open com.example.notes", "type \"milk\""), emptySet()).tool!!
+    assertEquals("open com.example.notes\ntype \"{text}\"", tool.template)
+    assertEquals("type \"two eggs\"", CustomTools.script(tool, mapOf("text" to "two eggs")).last())
+    for (bad in listOf("x\"; reboot", "$(reboot)", "a\nreboot", "`id`")) assertThrows(ToolInputException::class.java) { CustomTools.script(tool, mapOf("text" to bad)) }
   }
 
   @Test

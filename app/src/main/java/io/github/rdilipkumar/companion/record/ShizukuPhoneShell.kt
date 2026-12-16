@@ -1,0 +1,43 @@
+package io.github.rdilipkumar.companion.record
+
+import android.content.Context
+import io.github.rdilipkumar.companion.agent.Approvals
+import io.github.rdilipkumar.companion.agent.Countdowns
+import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import io.github.rdilipkumar.companion.agent.tools.ToolInputException
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
+import io.github.rdilipkumar.companion.connectors.screen.RiskyActions
+import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
+
+/** The phone's shell through Shizuku, with the app's safety rules around every line a recorded tool runs. */
+class ShizukuPhoneShell(
+  private val context: Context,
+  private val shell: ShellRunner,
+  private val approvals: Approvals,
+  private val countdowns: Countdowns,
+  private val callNumber: suspend (number: String) -> String,
+) : PhoneShell {
+  override suspend fun sh(script: String): String = ShizukuShell.quietly(context, script).output
+
+  override suspend fun checked(line: String): String = try {
+    shell.run(line, find = null)
+  } catch (e: ToolFailure) {
+    "Error: ${e.message}"
+  } catch (e: ToolInputException) {
+    "Error: ${e.message}"
+  }
+
+  override suspend fun hands(vararg arguments: String): String = sh(ShellHandsCommand.of(context, *arguments))
+
+  override suspend fun call(number: String): String = callNumber(number)
+
+  override suspend fun beforePress(label: String) {
+    if (!RiskyActions.asksFirst(label)) return
+    val goesAhead = if (RiskyActions.isPermanent(label) || !RiskyActions.reachesSomeone(label)) {
+      approvals.ask("Press \"$label\"?", always = true)
+    } else {
+      countdowns.run("Pressing $label")
+    }
+    if (!goesAhead) throw ToolFailure("\"$label\" wasn't pressed, because you said no.")
+  }
+}

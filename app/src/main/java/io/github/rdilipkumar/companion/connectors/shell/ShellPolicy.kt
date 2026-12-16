@@ -16,6 +16,8 @@ interface PackageFacts {
 
 object ShellPolicy {
   private const val OPERATORS = "|;&<>`"
+  /** Names this short, like su and dd, sit inside ordinary words. */
+  private const val SHORT_NAME = 5
 
   private val multicall = setOf("toybox", "busybox")
 
@@ -37,7 +39,9 @@ object ShellPolicy {
     "vdc" to "it manages the phone's storage encryption",
   )
 
-  private val wrappers = setOf("sh", "bash", "env", "nohup", "timeout", "time", "nice", "xargs", "exec", "run-as", "app_process", "chroot", "nsenter")
+  /** Programs that run others, or reach the internet: what they'll do can't be read off the command. */
+  private val wrappers = setOf("sh", "bash", "env", "nohup", "timeout", "time", "nice", "xargs", "exec", "run-as", "app_process", "chroot", "nsenter",
+    "eval", "source", ".", "trap", "alias", "command", "builtin", "mksh", "nc", "netcat", "telnet", "ping", "ping6", "curl", "wget")
 
   private val cutsOffShizuku = setOf("adb_enabled", "adb_wifi_enabled", "development_settings_enabled")
   private val safetyChecks = setOf("package_verifier_enable", "verifier_verify_adb_installs", "package_verifier_user_consent")
@@ -98,7 +102,7 @@ object ShellPolicy {
           inWord = false
         }
         c in OPERATORS -> throw ToolInputException(
-          "run one command at a time: pipes, ;, &&, > and < don't work here. To keep only some output lines, use find.",
+          "pipes, ;, &&, > and < don't work in a saved one-line command. Save it as a step with the shell tool instead.",
         )
         c == '$' -> throw ToolInputException("\$ variables don't work here: write the value itself.")
         else -> {
@@ -138,17 +142,24 @@ object ShellPolicy {
   private val closesApps = setOf("force-stop", "kill")
 
   /** True when [command] hands data to another app (am start, a broadcast, a content write), which can carry it off the phone. */
-  fun sendsOut(command: String): Boolean {
-    val words = try {
-      split(command)
-    } catch (_: ToolInputException) {
-      return false  // it won't run either
-    }
+  fun sendsOut(command: String): Boolean = try {
+    if (ShellScript.isScript(command)) ShellScript.sendsOut(command) else sendsOut(split(command))
+  } catch (_: ToolInputException) {
+    false  // it won't run either
+  }
+
+  fun sendsOut(words: List<String>): Boolean {
     val program = words.first().substringAfterLast('/').lowercase()
     val sub = words.getOrNull(1)?.lowercase()
     val activity = if (program == "am") sub else if (program == "cmd" && sub == "activity") words.getOrNull(2)?.lowercase().orEmpty() else null
     return (activity != null && activity !in closesApps) || (program == "content" && sub != "query") ||
       program in wrappers
+  }
+
+  /** A name no command may change, when one of [words] holds it; for scripts that put a command together as they run. */
+  fun protectedName(words: List<String>): String? {
+    val lower = words.map { it.lowercase() }
+    return (cutsOffShizuku + safetyChecks + blockedPrograms.keys.filter { it.length > SHORT_NAME } + blockedServices.keys).firstOrNull { name -> lower.any { name in it } }
   }
 
   fun judge(words: List<String>, packages: PackageFacts): ShellVerdict {
