@@ -86,7 +86,13 @@ interface ScriptRunner {
 }
 
 /** A script for the job, and whether the phone then looked the way it did after the recording. */
-data class Written(val lines: List<String>, val works: Boolean, val tries: Int, val stillWrong: List<String>)
+data class Written(val lines: List<String>, val works: Boolean, val tries: Int, val stillWrong: List<String>, val sure: Boolean = true)
+
+/**
+ * What the phone showed after a script. Not [sure]: what the recording made, like a running timer, was still there before
+ * the script ran, so another one can't be told apart; then it only counts that no command complained.
+ */
+data class Checked(val answers: List<String>, val wrong: List<String>, val sure: Boolean = true)
 
 /**
  * Has the model write the script for a recorded job, runs it, and compares the phone with the recording. The phone
@@ -104,8 +110,8 @@ class ScriptWriter(private val ask: suspend (prompt: String) -> String, private 
       val lines = if (attempt == 1) first ?: draft(story) else lines(ask(prompt(said)))
       if (lines.isEmpty()) return last
       readyAgain()
-      val (answers, wrong) = check(story, lines)
-      last = Written(lines, wrong.isEmpty(), attempt, wrong)
+      val (answers, wrong, sure) = check(story, lines)
+      last = Written(lines, wrong.isEmpty(), attempt, wrong, sure)
       if (wrong.isEmpty()) return last
       said += MODEL to lines.joinToString("\n")
       said += USER to correction(lines, answers, wrong)
@@ -114,18 +120,23 @@ class ScriptWriter(private val ask: suspend (prompt: String) -> String, private 
   }
 
   /** Runs [lines] and returns what each said, and what isn't as it was after the recording. */
-  suspend fun check(story: Story, lines: List<String>): Pair<List<String>, List<String>> {
+  suspend fun check(story: Story, lines: List<String>): Checked {
     val before = runner.state()
     val answers = lines.map { runner.run(it) }
     val after = runner.state()
     val changes = after.since(before, story.apps)
-    if (story.changes.isNotEmpty()) return answers to stillWrong(story, changes, after.front, emptyList())
+    if (story.changes.isNotEmpty()) {
+      val (already, toSee) = story.changes.partition { before.alreadyHas(it) }
+      val complaints = if (already.isEmpty()) emptyList() else answers.filter(complaint::containsMatchIn).map { it.take(MAX_SAID) }
+      val wrong = if (toSee.isEmpty()) emptyList() else stillWrong(story.copy(changes = toSee), changes, after.front, emptyList())
+      return Checked(answers, wrong + complaints, sure = already.isEmpty())
+    }
     // A page can take a while to load.
     repeat(LOOKS - 1) {
-      if (stillWrong(story, changes, after.front, runner.words()).isEmpty()) return answers to emptyList()
+      if (stillWrong(story, changes, after.front, runner.words()).isEmpty()) return Checked(answers, emptyList())
       delay(LOOK_AGAIN_MS)
     }
-    return answers to stillWrong(story, changes, after.front, runner.words())
+    return Checked(answers, stillWrong(story, changes, after.front, runner.words()))
   }
 
   companion object {

@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,6 +42,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
+import io.github.rdilipkumar.companion.record.OpenApp
 import io.github.rdilipkumar.companion.record.RecordingState
 import io.github.rdilipkumar.companion.record.ToolMaker
 import io.github.rdilipkumar.companion.connectors.custom.CustomAction
@@ -152,7 +154,7 @@ fun RecordingReview(viewModel: CompanionViewModel) {
         TextButton(onClick = { showSteps = !showSteps }) { Text(if (showSteps) "Hide what I saw" else "Show what I saw (${draft.steps.size} steps)") }
         if (showSteps) {
           draft.steps.forEachIndexed { index, step ->
-            Text("${index + 1}. ${ToolMaker.plain(step)}", fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2)
+            Text("${index + 1}. ${if (step is OpenApp) "Open ${appName(context, step.app)}" else ToolMaker.plain(step)}", fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2)
           }
           draft.tool?.takeIf { it.action == CustomAction.SCRIPT }?.let { tool ->
             SelectionContainer { Text(tool.template, fontSize = 12.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace, color = harness.ink) }
@@ -183,6 +185,12 @@ fun RecordingReview(viewModel: CompanionViewModel) {
       }
     }
   }
+}
+
+private fun appName(context: Context, app: String): String = try {
+  context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(app, 0)).toString()
+} catch (e: PackageManager.NameNotFoundException) {
+  app
 }
 
 /** The countdown inside the app, for when it can't be shown over other apps. */

@@ -75,6 +75,38 @@ class ToolMakerTest {
   }
 
   @Test
+  fun `a timer read a little off means the time in its name, or the whole minute next to it`() {
+    fun meant(title: String, seconds: Int) = ToolMaker.meant(title, listOf(Change("clock asked to be woken for TIMER_EXPIRED", null, "in about $seconds seconds"))).single().after
+    assertEquals("in about 300 seconds", meant("set a 5 minute timer", 310))
+    assertEquals("in about 300 seconds", meant("start my tea timer", 295))
+    assertEquals("in about 90 seconds", meant("start my egg timer", 90))
+    assertEquals("in about 600 seconds", meant("set a 5 minute timer", 600))
+  }
+
+  @Test
+  fun `what a job did reads like a sentence`() {
+    val said = PlainWords.changes(
+      listOf(
+        Change("clock asked to be woken for TIMER_EXPIRED", null, "in about 5400 seconds"),
+        Change(Commands.NEXT_ALARM, "", "Wed 6:05 PM"),
+        Change("setting global wifi_on", "1", "0"),
+        Change("dark mode", "no", "yes"),
+        Change("setting secure ui_night_mode", "1", "2"),
+        Change("setting system font_scale", "1.0", "1.3"),
+        Change("setting secure show_notification_snooze", null, "1"),
+        Change("contact #12", null, "display_name=Ravi, data1=+15550100009"),
+      ),
+    )
+    assertEquals(
+      listOf(
+        "Starts a timer for 1 hour 30 minutes.", "Sets an alarm for 6:05 PM.", "Turns Wi-Fi off.", "Turns dark mode on.",
+        "Sets font scale to 1.3.", "Turns show notification snooze on.", "Adds a contact: Ravi.",
+      ),
+      said,
+    )
+  }
+
+  @Test
   fun `a value can't break out of its place in a script`() {
     val tool = ToolMaker.script(story("note milk", listOf(Type(Spot("notes"), "milk"))), listOf("open com.example.notes", "type \"milk\""), emptySet()).tool!!
     assertEquals("open com.example.notes\ntype \"{text}\"", tool.template)

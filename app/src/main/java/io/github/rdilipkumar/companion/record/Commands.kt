@@ -36,7 +36,7 @@ object Commands {
   )
 
   /** Android writes this one itself, to show the next alarm: changing it sets no alarm. */
-  private const val NEXT_ALARM = "setting system next_alarm_formatted"
+  const val NEXT_ALARM = "setting system next_alarm_formatted"
 
   /** The command that certainly makes [what] become [value], or null when there's none. */
   fun setting(what: String, value: String): String? {
@@ -49,10 +49,23 @@ object Commands {
   /** A whole script when every change has a certain command, so no model is needed; else null. */
   fun certain(story: Story): List<String>? {
     if (story.changes.isEmpty()) return null
+    clockCommand(story)?.let { return listOf(it) }
     val commands = story.changes.map { change -> setting(change.what, change.after) ?: return null }
     // A switch moves its own settings too, so once its command is there, they need none.
     val own = commands.filterNot { it.startsWith("settings put") }
     return own.ifEmpty { commands }.distinct()
+  }
+
+  /** Android's own timer or alarm command, when the phone showed exactly when the clock app goes off and the app takes it. */
+  private fun clockCommand(story: Story): String? {
+    val change = story.changes.singleOrNull() ?: return null
+    val action = when {
+      change.what == NEXT_ALARM -> "android.intent.action.SET_ALARM"
+      PhoneState.seconds(change.after) != null && "TIMER" in change.what.uppercase() -> "android.intent.action.SET_TIMER"
+      else -> return null
+    }
+    if (story.actions.values.none { action in it }) return null
+    return filledIn("am start -a $action ${written.getValue(action)}", story).takeUnless { it.contains(" SECONDS") || it.contains("HOUR HOUR") }
   }
 
   /** Puts [change] back, so a try shows whether the script does it itself; null when that can't be done. */

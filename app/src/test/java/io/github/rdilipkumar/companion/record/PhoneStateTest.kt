@@ -45,6 +45,16 @@ class PhoneStateTest {
   }
 
   @Test
+  fun `airplane mode's side effects and a player that plays nothing don't count`() {
+    fun phone(settings: String, music: String) = PhoneState.read("#setting global\n$settings\n#music\n$music\n#front\na/.B")
+    val before = phone("airplane_mode_on=0\nwifi_on=1\ncell_on=1", "")
+    val after = phone("airplane_mode_on=1\nwifi_on=3\ncell_on=2", "package=com.example.music\nstate=PlaybackState {state=PAUSED(2), position=0}\nmetadata: size=1, description=null, null, null")
+    assertEquals(listOf("setting global airplane_mode_on: 0 -> 1"), after.since(before, setOf("com.example.music")).map { it.toString() })
+    val playing = phone("", "package=com.example.music\nstate=PlaybackState {state=PLAYING(3), position=9}\nmetadata: size=4, description=Song, Singer, Album")
+    assertEquals(listOf("music: not playing -> playing in com.example.music", "new music title: Song, Singer, Album"), playing.since(phone("", ""), emptySet()).map { it.toString() })
+  }
+
+  @Test
   fun `an alarm that only came closer didn't change`() {
     val before = state(alarms = alarm(clock, "ALARM", "2h10m5s"))
     assertEquals(emptyList<Change>(), state(alarms = alarm(clock, "ALARM", "2h9m20s")).since(before, setOf(clock)))

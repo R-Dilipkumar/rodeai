@@ -37,7 +37,7 @@ import io.github.rdilipkumar.companion.record.ShizukuPhoneShell
 import io.github.rdilipkumar.companion.ui.panel.ChoiceCard
 import io.github.rdilipkumar.companion.ui.panel.CountdownCard
 import io.github.rdilipkumar.companion.ui.panel.Overlay
-import io.github.rdilipkumar.companion.ui.panel.StopRecordingPill
+import io.github.rdilipkumar.companion.ui.panel.StopRecordingButton
 import io.github.rdilipkumar.companion.agent.tools.Connectors
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.connectors.apps.AppsConnector
@@ -107,7 +107,7 @@ class CompanionApp : Application() {
       if (!Overlay.canDraw(this@CompanionApp)) ShizukuShell.run(this@CompanionApp, "appops", "set", packageName, "SYSTEM_ALERT_WINDOW", "allow")
       panel.setWanted(false)
       val pill = Overlay(this@CompanionApp, Gravity.TOP or Gravity.END)
-      val shown = pill.show(resources.displayMetrics.heightPixels / 3) { StopRecordingPill(onStop = { recording.stop() }, onMove = { pill.moveBy(it.toInt()) }) }
+      val shown = pill.show(resources.displayMetrics.heightPixels / 3) { StopRecordingButton(onStop = { recording.stop() }, onMove = { pill.moveBy(it.toInt()) }) }
       if (shown) stopPill = pill else panel.setWanted(settings.panelOn.value)
       return shown
     }

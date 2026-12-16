@@ -7,6 +7,7 @@ import io.github.rdilipkumar.companion.connectors.custom.WorkflowStep
 import io.github.rdilipkumar.companion.connectors.people.CallTools
 import io.github.rdilipkumar.companion.connectors.people.PeopleMatcher
 import io.github.rdilipkumar.companion.connectors.people.Person
+import kotlin.math.abs
 
 /** Who was called in a recording. [word] is what the user calls them, like "mom". */
 data class Called(val word: String, val person: Person, val number: String)
@@ -30,6 +31,8 @@ data class Draft(
 
 object ToolMaker {
   private const val BLANK = "name"
+  private const val NAMED_OFF_S = 45
+  private const val WHOLE_OFF_S = 10
   private val smallWords = setOf("my", "the", "a", "an", "for", "to", "of", "me")
   private val outgoing = Regex("number=([^,]+),.*type=2")
   private val lasting = Regex("(\\d+|[a-z]+)[ -]?(hour|minute|min|second|sec)s?\\b", RegexOption.IGNORE_CASE)
@@ -73,13 +76,37 @@ object ToolMaker {
     val tool = CustomTool(
       name = nameFor(story.title, emptySet(), emptyList(), takenNames),
       description = "${story.title.replaceFirstChar(Char::uppercase)}, the way the user showed it." +
-        if (filled.example.isEmpty()) "" else " Works with another ${filled.example.keys.joinToString(" or ")} too.",
+        if (filled.example.isEmpty()) "" else " The ${filled.example.keys.joinToString(" and ")} can be different each time.",
       action = CustomAction.SCRIPT,
       template = filled.lines.joinToString("\n"),
       params = filled.example.map { (blank, value) -> CustomParam(blank, "The $blank, like $value.") },
     )
-    val summary = story.changes.map(::plain).ifEmpty { listOf("Opens ${story.lastWords.firstOrNull() ?: "the same screen"}.") }
+    val summary = PlainWords.changes(story.changes).ifEmpty { listOf("Opens ${story.lastWords.firstOrNull() ?: "the same screen"}.") } +
+      filled.example.map { (blank, value) -> if (blank == "text") "You can say something else instead of \"$value\"." else "You can ask for a different number of $blank." }
     return Draft(story.title, tool, summary, story.steps, story, example = filled.example)
+  }
+
+  private data class Time(val number: Int, val unit: String, val unitS: Int)
+
+  private fun timeIn(title: String): Time? {
+    val match = lasting.find(title) ?: return null
+    val number = match.groupValues[1].lowercase().let { it.toIntOrNull() ?: numberWords[it] } ?: return null
+    return when (match.groupValues[2].lowercase().take(3)) {
+      "hou" -> Time(number, "hours", 3600)
+      "min" -> Time(number, "minutes", 60)
+      else -> Time(number, "seconds", 1)
+    }
+  }
+
+  /**
+   * A timer's length is worked out from when it will ring, which is some seconds off when the user waited before Stop.
+   * The time in the tool's name settles it, or else the whole minute right next to it.
+   */
+  fun meant(title: String, changes: List<Change>): List<Change> = changes.map { change ->
+    val seen = PhoneState.seconds(change.after) ?: return@map change
+    val named = timeIn(title)?.let { it.number * it.unitS }?.takeIf { abs(it - seen) <= NAMED_OFF_S }
+    val whole = ((seen + 30) / 60 * 60).takeIf { it > 0 && abs(it - seen) <= WHOLE_OFF_S }
+    change.copy(after = "in about ${named ?: whole ?: seen} seconds")
   }
 
   private class Filled(val lines: List<String>, val example: Map<String, String>)
@@ -94,24 +121,11 @@ object ToolMaker {
       example[blank] = said
     }
     // "5 minute timer" became 300 seconds in the script.
-    lasting.find(story.title)?.let { match ->
-      val number = match.groupValues[1].lowercase().let { it.toIntOrNull() ?: numberWords[it] } ?: return@let
-      val (blank, times) = when (match.groupValues[2].lowercase().take(3)) {
-        "hou" -> "hours" to 3600
-        "min" -> "minutes" to 60
-        else -> "seconds" to 1
-      }
-      swap("${number * times}", blank, if (times == 1) "{$blank}" else "{$blank*$times}", "$number")
-    }
+    timeIn(story.title)?.let { (number, blank, times) -> swap("${number * times}", blank, if (times == 1) "{$blank}" else "{$blank*$times}", "$number") }
     val inTitle = PeopleMatcher.words(story.title)
     story.steps.filterIsInstance<Type>().map { it.text }.filter { text -> PeopleMatcher.words(text).let { it.isNotEmpty() && inTitle.containsAll(it) } }
       .forEach { swap(it, "text", "{text}", it) }
     return Filled(script, example)
-  }
-
-  private fun plain(change: Change): String {
-    val what = change.kind.removePrefix("setting ").substringAfter(' ').replace('_', ' ')
-    return if (change.before == null) "Makes a ${change.kind}: ${change.after}" else "${what.replaceFirstChar(Char::uppercase)}: ${change.before.ifEmpty { "nothing" }} → ${change.after}"
   }
 
   /** The part of the tool's name that means the person: what was typed or their own name, when the tool's name has it. */

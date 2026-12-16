@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.ui.panel
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -23,7 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,29 +61,26 @@ fun ChoiceCard(request: ApprovalRequest, onPick: (Int?) -> Unit) = OverlayCard {
   }
 }
 
-/** Always on screen while recording; a tap stops it, a drag moves it out of the way. */
+/** Always on screen while recording, and small, so it hides as little as possible. A tap stops it, a drag moves it. */
 @Composable
-fun StopRecordingPill(onStop: () -> Unit, onMove: (yPx: Float) -> Unit) {
+fun StopRecordingButton(onStop: () -> Unit, onMove: (yPx: Float) -> Unit) {
   Surface(
-    modifier = Modifier.padding(8.dp).clip(CircleShape)
+    modifier = Modifier.size(48.dp).clip(CircleShape)
       .pointerInput(Unit) {
         detectDragGestures { change, amount ->
           change.consume()
           onMove(amount.y)
         }
       }
-      .clickable(onClickLabel = "Stop recording", onClick = onStop),
+      .clickable(onClickLabel = "Stop recording", onClick = onStop)
+      .semantics { contentDescription = "Recording. Tap to stop" },
     shape = CircleShape,
-    color = harness.surface,
-    shadowElevation = 6.dp,
+    color = RECORDING_RED,
+    border = BorderStroke(2.dp, Color.White),
   ) {
-    Row(
-      Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Box(Modifier.size(12.dp).background(harness.heavy, CircleShape))
-      Text("Recording · Stop", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = harness.ink)
-    }
+    Box(contentAlignment = Alignment.Center) { Box(Modifier.size(16.dp).background(Color.White, RoundedCornerShape(3.dp))) }
   }
 }
+
+/** The red every recorder uses, whatever the theme. */
+private val RECORDING_RED = Color(0xFFD32F2F)

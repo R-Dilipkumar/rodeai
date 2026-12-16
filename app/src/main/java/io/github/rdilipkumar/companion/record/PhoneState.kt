@@ -30,7 +30,14 @@ class PhoneState private constructor(val values: Map<String, String>, val front:
       .filter { (what, after) -> earlier.values[what] != after && counts(what, apps) && !onlyTimePassed(earlier.values[what], after) }
       .map { (what, after) -> Change(what, earlier.values[what], seconds(after)?.let { "in about ${((it + doneAgoS) / ROUND_S.toDouble()).roundToInt() * ROUND_S} seconds" } ?: after) }
     // Apps also plan chores and show notices of their own, so those only count when nothing firmer changed.
-    return changes.filter { WOKEN !in it.what && NOTIFIES !in it.what }.ifEmpty { changes.filter { WOKEN in it.what } }.ifEmpty { changes }
+    val own = if (changes.any { it.what == AIRPLANE }) changes.filterNot { radios.containsMatchIn(it.what) } else changes
+    return own.filter { WOKEN !in it.what && NOTIFIES !in it.what }.ifEmpty { own.filter { WOKEN in it.what } }.ifEmpty { own }
+  }
+
+  /** Whether what [change] brought about is there already. An app only tells Android about its next timer, so one that runs hides the others. */
+  fun alreadyHas(change: Change): Boolean {
+    val now = values[change.what] ?: return false
+    return seconds(change.after) != null || same(change.after, now)
   }
 
   private fun counts(what: String, apps: Set<String>): Boolean = when {
@@ -51,6 +58,10 @@ class PhoneState private constructor(val values: Map<String, String>, val front:
     private const val WOKEN = " asked to be woken for "
     private const val NOTIFIES = " shows a notification "
     private const val MAX_JOB_S = 600
+
+    /** Airplane mode moves the radios' own settings along; they aren't part of what the user asked for. */
+    private const val AIRPLANE = "setting global airplane_mode_on"
+    private val radios = Regex("^setting global (wifi_on|cell_on|bluetooth_on|mobile_data\\d*|uwb_enabled|satellite\\w*)$")
     private const val ROUND_S = 5
 
     /** Settings Android keeps for itself: times, counters, copies of the same switch, and the trace of our own watching. */
@@ -62,6 +73,7 @@ class PhoneState private constructor(val values: Map<String, String>, val front:
     /** What apps plan for themselves, whatever the user does. */
     private val chore = Regex("job|update|sync|refresh|periodic|logging|logger|cleanup|fetch|upload|check|midnight|maintenance", RegexOption.IGNORE_CASE)
     private val clock = Regex("\\d{1,2}:\\d{2}(\\s?[AaPp]\\.?[Mm])?$")
+    private val playing = Regex("state=(PLAYING|3)\\b")
     private val inSeconds = Regex("in about (\\d+) seconds")
 
     fun seconds(value: String): Int? = inSeconds.find(value)?.groupValues?.get(1)?.toInt()
@@ -75,12 +87,14 @@ class PhoneState private constructor(val values: Map<String, String>, val front:
       return abs(one - other) <= max(60, one / 5)
     }
 
-    /** Prints every part of the state under a `#name` line; runs in a second or two. */
+    const val FRONT = "dumpsys activity activities | grep -m1 topResumedActivity"
+
+    /** Prints every part of the state under a `#name` line; takes a few seconds, so the running clocks come first. */
     val SCRIPT = """
+      echo "#alarms"; dumpsys alarm | grep -E 'Alarm\{|tag=|whenElapsed=\+'
       for t in system secure global; do echo "#setting ${'$'}t"; settings list ${'$'}t; done
       echo "#dark mode"; cmd uimode night
       echo "#location"; cmd location is-location-enabled
-      echo "#alarms"; dumpsys alarm | grep -E 'Alarm\{|tag=|whenElapsed=\+'
       echo "#notifications"; dumpsys notification | grep -E 'NotificationRecord\('
       echo "#music"; dumpsys media_session | grep -E ' package=|state=PlaybackState|description='
       echo "#phone call"; content query --uri content://call_log/calls --projection number:name:type:_id --sort '_id DESC' | head -4
@@ -88,7 +102,7 @@ class PhoneState private constructor(val values: Map<String, String>, val front:
       echo "#contact"; content query --uri content://com.android.contacts/data --projection display_name:data1:_id --sort '_id DESC' | head -6
       echo "#calendar event"; content query --uri content://com.android.calendar/events --projection title:dtstart:_id --sort '_id DESC' | head -4
       echo "#photo or video"; content query --uri content://media/external/images/media --projection _display_name:_id --sort '_id DESC' | head -3
-      echo "#front"; dumpsys activity activities | grep -m1 topResumedActivity
+      echo "#front"; $FRONT
     """.trimIndent()
 
     fun read(printed: String): PhoneState {
@@ -132,14 +146,19 @@ class PhoneState private constructor(val values: Map<String, String>, val front:
       }
     }
 
-    /** The newest session that has a state: what plays, or last played, and whether it's playing. */
+    /** What plays and where. An app that only has a player ready, as many do once opened, plays nothing. */
     private fun music(lines: List<String>, values: MutableMap<String, String>) {
+      values["music"] = "not playing"
       var app = ""
+      var plays = false
       for (line in lines) {
         when {
           line.startsWith("package=") -> app = line.removePrefix("package=")
-          "PlaybackState" in line && "music" !in values -> values["music"] = (if (Regex("state=(PLAYING|3)\\b").containsMatchIn(line)) "playing" else "not playing") + " in $app"
-          "description=" in line && "music title" !in values && "null, null, null" !in line -> values["music title"] = line.substringAfter("description=").take(120)
+          "PlaybackState" in line -> {
+            plays = playing.containsMatchIn(line)
+            if (plays) values["music"] = "playing in $app"
+          }
+          "description=" in line && plays -> line.substringAfter("description=").take(120).takeIf { title -> title.any(Char::isLetter) && !title.startsWith("null") }?.let { values["music title"] = it }
         }
       }
     }

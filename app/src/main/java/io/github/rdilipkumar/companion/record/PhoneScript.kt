@@ -50,8 +50,14 @@ class PhoneScript(private val shell: PhoneShell, private val settleMs: Long = SE
 
   override suspend fun state(): PhoneState {
     delay(settleMs)
-    return PhoneState.read(shell.sh(PhoneState.SCRIPT))
+    return stateNow()
   }
+
+  /** The state without waiting for a command to finish its work first. */
+  suspend fun stateNow(): PhoneState = PhoneState.read(shell.sh(PhoneState.SCRIPT))
+
+  /** The app and screen in front, like `com.example.clock/.Main`. */
+  suspend fun front(): String = PhoneState.read("#front\n" + shell.sh(PhoneState.FRONT)).front
 
   override suspend fun words(): List<String> = screen().words
 

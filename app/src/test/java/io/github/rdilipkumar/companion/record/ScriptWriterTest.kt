@@ -46,6 +46,23 @@ class ScriptWriterTest {
   }
 
   @Test
+  fun `a timer that's already running hides a new one, so it's not tried again`() = runBlocking {
+    val timer = story.copy(changes = listOf(Change("clock asked to be woken for TIMER", null, "in about 300 seconds")))
+    val phone = object : ScriptRunner {
+      var says = "Starting: Intent"
+      var runs = 0
+      override suspend fun run(line: String) = says.also { runs++ }
+      override suspend fun state() = PhoneState.read("#alarms\nAlarm{1 type 2 clock}\ntag=x:TIMER\nwhenElapsed=+4m10s\n#front\na/.B")
+      override suspend fun words() = emptyList<String>()
+    }
+    val written = ScriptWriter({ error("not asked") }, phone).write(timer, first = listOf("am start -a SET_TIMER"))
+    assertEquals(listOf(true, false), listOf(written.works, written.sure))
+    assertEquals(1, phone.runs)
+    phone.says = "Error: unable to resolve Intent"
+    assertFalse(ScriptWriter({ "" }, phone).write(timer, first = listOf("am start -a SET_TIMER")).works)
+  }
+
+  @Test
   fun `a job that only opened a page is done when its words are there`() {
     val page = story.copy(changes = emptyList(), lastWords = listOf("Hotspot", "USB tethering", "Bluetooth tethering", "Off"))
     assertEquals(emptyList<String>(), ScriptWriter.stillWrong(page, emptyList(), "a/.B", listOf("Hotspot", "USB tethering", "On")))
@@ -72,7 +89,9 @@ class ScriptWriterTest {
     val alarm = offered(Change("setting system next_alarm_formatted", "", "Wed 6:05 PM"))
     assertTrue(alarm.any { "HOUR 18 --ei android.intent.extra.alarm.MINUTES 5 " in it })
     assertTrue(alarm.none { "next_alarm_formatted" in it })
-    assertEquals(null, Commands.certain(story.copy(changes = listOf(Change("setting system next_alarm_formatted", "", "Wed 6:05 PM")))))
+    val set = story.copy(changes = listOf(Change("setting system next_alarm_formatted", "", "Wed 6:05 PM")))
+    assertEquals(null, Commands.certain(set))
+    assertTrue("SET_ALARM" in Commands.certain(set.copy(actions = takes))!!.single())
     assertTrue(offered(Change("com.example.clock asked to be woken for TIMER_EXPIRED", null, "in about 300 seconds")).any { "LENGTH 300 " in it })
   }
 
