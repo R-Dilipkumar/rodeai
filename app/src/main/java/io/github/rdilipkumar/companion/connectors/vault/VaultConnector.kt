@@ -22,6 +22,8 @@ class VaultConnector(
   /** Where each change to the memory note is logged, with the lines it removed and added. */
   private val changes: ChangeRecorder = ChangeRecorder.NONE,
   private val saveChats: () -> Boolean = { false },
+  private val memoryStore: MemoryStore? = null,
+  private val memoryConfig: () -> MemoryConfig = { MemoryConfig() },
 ) : Connector {
   override val id = "vault"
   override val title = "Memory"
@@ -55,7 +57,20 @@ class VaultConnector(
   override suspend fun memoryNote(): String? = withContext(Dispatchers.IO) {
     val vault = openVault() ?: return@withContext null
     try {
-      MemoryNote.forPrompt(readMemory(vault), MAX_FACTS_CHARS)
+      val note = readMemory(vault)
+      val store = memoryStore
+      if (store != null) {
+        val cfg = memoryConfig()
+        store.syncFromMarkdown(note)
+        store.pruneIfDue(cfg)
+        if (cfg.preserveKvPrefix) {
+          val pinned = store.listFacts(pinnedOnly = true, limit = 20)
+          if (pinned.isEmpty()) return@withContext null
+          val pinnedText = pinned.joinToString("\n") { "- ${it.displayText()}" }.take(cfg.pinnedPromptMaxChars)
+          return@withContext "What you remember about the user (pinned):\n$pinnedText"
+        }
+      }
+      MemoryNote.forPrompt(note, MAX_FACTS_CHARS)
     } catch (e: IOException) {
       throw IOException("The memory note couldn't be read: ${e.message}", e)
     }
@@ -70,11 +85,25 @@ class VaultConnector(
   /** Saves the note the user edited by hand. */
   suspend fun writeMemory(text: String) = withContext(Dispatchers.IO) {
     val vault = openVault() ?: throw noVault()
-    vault.writeText(MemoryNote.PATH, text.trimEnd() + "\n")
+    val full = text.trimEnd() + "\n"
+    vault.writeText(MemoryNote.PATH, full)
+    memoryStore?.syncFromMarkdown(full)
     memoryChanged()
   }
 
   suspend fun memoryText(): String? = withContext(Dispatchers.IO) { openVault()?.let { readMemory(it) } }
+
+  /** Mirrors a structured fact learned outside `notes(action="save")` into Memory.md so the user can view/edit/delete it. */
+  suspend fun mirrorFact(fact: MemoryFact) = withContext(Dispatchers.IO) {
+    val vault = openVault() ?: return@withContext
+    val section = MemoryFact.sectionForKind(fact.kind)
+    val today = LocalDate.now(clock).format(DateTimeFormatter.ISO_LOCAL_DATE)
+    val before = readMemory(vault)
+    val (after, _) = MemoryNote.withFact(before, section, fact.displayText(), today)
+    if (after != before) {
+      vault.writeText(MemoryNote.PATH, after)
+    }
+  }
 
   private suspend fun saveFact(arguments: ToolArguments): String = withVault { vault ->
     val fact = arguments.text("fact")
@@ -84,7 +113,11 @@ class VaultConnector(
     val (after, replaced) = MemoryNote.withFact(before, section, fact, today)
     if (after == before) return@withVault "That was already saved."
     save(vault, "memory", MemoryNote.PATH, before, after)
-    memoryChanged()
+    val parsed = MemoryParser.parseFact(fact, section, MemoryFact.SOURCE_USER, clock.millis())
+    val stored = parsed?.let { memoryStore?.upsertFact(it)?.first }
+    if (memoryStore == null || !memoryConfig().preserveKvPrefix || stored?.pinned == true) {
+      memoryChanged()
+    }
     val clean = fact.replace(Regex("\\s+"), " ").trim().trimEnd('.')
     if (replaced != null) "Saved: $clean (it replaced: $replaced)" else "Saved: $clean"
   }
@@ -93,10 +126,12 @@ class VaultConnector(
     val about = arguments.text("about")
     val before = readMemory(vault)
     val (after, removed) = MemoryNote.without(before, about)
-    if (removed.isEmpty()) return@withVault "Nothing in the memory note is about $about."
-    save(vault, "memory", MemoryNote.PATH, before, after)
-    memoryChanged()
-    "Forgot: ${removed.joinToString("; ")}"
+    val storeRemoved = memoryStore?.forgetFact(about).orEmpty()
+    if (removed.isEmpty() && storeRemoved.isEmpty()) return@withVault "Nothing in the memory note is about $about."
+    if (removed.isNotEmpty()) save(vault, "memory", MemoryNote.PATH, before, after)
+    if (memoryStore == null || !memoryConfig().preserveKvPrefix) memoryChanged()
+    val allRemoved = (removed + storeRemoved).distinct()
+    "Forgot: ${allRemoved.joinToString("; ")}"
   }
 
   private suspend fun memorySearch(arguments: ToolArguments): String {

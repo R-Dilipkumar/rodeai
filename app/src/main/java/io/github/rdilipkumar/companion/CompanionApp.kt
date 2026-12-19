@@ -56,8 +56,12 @@ import io.github.rdilipkumar.companion.connectors.screen.ScreenService
 import io.github.rdilipkumar.companion.connectors.shell.ShellConnector
 import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
 import io.github.rdilipkumar.companion.connectors.vault.DirectoryVaultFiles
-import io.github.rdilipkumar.companion.connectors.vault.FtsVaultSearch
+import io.github.rdilipkumar.companion.connectors.vault.MemoryFact
+import io.github.rdilipkumar.companion.connectors.vault.MemoryLearner
 import io.github.rdilipkumar.companion.connectors.vault.MemoryMove
+import io.github.rdilipkumar.companion.connectors.vault.MemoryRecall
+import io.github.rdilipkumar.companion.connectors.vault.MemoryRecipe
+import io.github.rdilipkumar.companion.connectors.vault.SqliteMemoryStore
 import io.github.rdilipkumar.companion.connectors.vault.SafVaultFiles
 import io.github.rdilipkumar.companion.voice.WakeCalibration
 import io.github.rdilipkumar.companion.voice.WakeTokens
@@ -170,10 +174,11 @@ class CompanionApp : Application() {
         ),
         VaultConnector(
           openVault = { DirectoryVaultFiles(memoryFolder) },
-          search = FtsVaultSearch(File(filesDir, "memory-index.db")),
+          search = memoryStore,
           memoryChanged = { conversation.refreshSystemPrompt() },
           changes = actionLog,
           saveChats = { settings.saveChats.value },
+          memoryStore = memoryStore,
         ),
         PhoneConnector(this, actionLog),
         calls,
@@ -208,9 +213,27 @@ class CompanionApp : Application() {
       app == pkg.lowercase() || app == label.lowercase() || pkg in tool.template || tool.steps.any { step -> step.values.values.any { pkg in it } }
     }
     .map { it.name }
+  val memoryStore by lazy { SqliteMemoryStore(File(filesDir, "memory-index.db")) }
+  private val memoryRecall by lazy { MemoryRecall(memoryStore) }
+  private val memoryLearner by lazy {
+    MemoryLearner(
+      memoryStore,
+      changes = actionLog,
+      knownRecipeNames = { customTools.tools.value.map { it.name }.toSet() },
+      onFactSaved = { fact ->
+        val vaultConnector = connectors.all.filterIsInstance<io.github.rdilipkumar.companion.connectors.vault.VaultConnector>().firstOrNull()
+        vaultConnector?.mirrorFact(fact)
+      },
+    )
+  }
   val actionLog by lazy { ActionLog(File(filesDir, "action-log.jsonl")) }
   val conversation: Conversation by lazy {
-    Conversation(this, settings, connectors, approvals, scope, actionLog).also { created ->
+    Conversation(
+      this, settings, connectors, approvals, scope, actionLog,
+      memoryRecall = memoryRecall,
+      memoryLearner = memoryLearner,
+      vaultForFallback = { DirectoryVaultFiles(memoryFolder) },
+    ).also { created ->
       scope.launch {
         combine(created.writing, recording.state) { writing, rec ->
           writing || rec is RecordingState.Reading || (rec is RecordingState.Review && rec.trying)
@@ -237,6 +260,22 @@ class CompanionApp : Application() {
     // Before settings load, so a saved choice of the user's own voice model is still found.
     CustomSpeechModels.refresh(File(getExternalFilesDir(null) ?: filesDir, "speech"))
     settings.keepEarlierActionSwitches(customTools.tools.value.map { it.name })
+    scope.launch(Dispatchers.IO) {
+      customTools.tools.collect { list ->
+        list.forEach { tool ->
+          memoryStore.upsertRecipe(
+            MemoryRecipe(
+              name = tool.name,
+              intent = tool.description,
+              keywords = "${tool.name.replace('_', ' ')} ${CustomTools.appOf(tool)} ${tool.description}",
+              stepsJson = CustomTools.plainSteps(tool).joinToString("; "),
+              kind = MemoryRecipe.KIND_CUSTOM_TOOL,
+              source = MemoryFact.SOURCE_RECORDED,
+            ),
+          )
+        }
+      }
+    }
     settings.vaultToMove?.let { uri -> scope.launch(Dispatchers.IO) { moveMemoryFrom(Uri.parse(uri)) } }
     ShizukuShell.recorder = object : ShellRecorder {
       override fun command(words: String, result: ShellResult, place: LogPlace?) {

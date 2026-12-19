@@ -15,6 +15,11 @@ import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import io.github.rdilipkumar.companion.agent.tools.ToolResults
+import io.github.rdilipkumar.companion.connectors.vault.MemoryLearner
+import io.github.rdilipkumar.companion.connectors.vault.MemoryParser
+import io.github.rdilipkumar.companion.connectors.vault.MemoryRecall
+import io.github.rdilipkumar.companion.connectors.vault.RecallResult
+import io.github.rdilipkumar.companion.connectors.vault.VaultFiles
 import io.github.rdilipkumar.companion.llm.CONTEXT_TOKENS
 import io.github.rdilipkumar.companion.llm.LlamaEngine
 import io.github.rdilipkumar.companion.llm.TurnStats
@@ -96,6 +101,9 @@ class Conversation(
   private val approvals: Approvals,
   private val scope: CoroutineScope,
   private val actionLog: ActionLog,
+  private val memoryRecall: MemoryRecall? = null,
+  private val memoryLearner: MemoryLearner? = null,
+  private val vaultForFallback: () -> VaultFiles? = { null },
 ) {
   val store = ModelStore(app)
   private val engine = LlamaEngine(app.applicationInfo.nativeLibraryDir)
@@ -350,16 +358,39 @@ class Conversation(
     _writing.value = true
     var firstStats: TurnStats? = null
     var tools = connectors.enabledTools()
-    val turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, message)
     val toolUses = mutableListOf<GemmaPrompt.ToolUse>()
     val maxSteps = settings.maxToolSteps.value
     var outsideTextSeen = OutsideTexts.inHistory(history, tools.map { it.spec })
+    val savedAnswerFact = memoryLearner?.consumePendingAnswer(message, outsideTextSeen)
+    val preRecall = memoryRecall?.recallBeforeReply(message) ?: RecallResult.EMPTY
+    if (!preRecall.isEmpty) {
+      memoryRecall?.markUsed(preRecall)
+      if (preRecall.hasUntrustedOutsideText) outsideTextSeen = true
+    }
+    var userTurnText = buildString {
+      if (savedAnswerFact != null) {
+        append("[Saved to local memory: ").append(savedAnswerFact.displayText()).append("]\n\n")
+      }
+      if (preRecall.contextBlock.isNotEmpty()) {
+        append(preRecall.contextBlock).append("\n\n")
+      }
+      append(message)
+    }
+    var turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, userTurnText)
     replyJob = currentCoroutineContext()[Job]
     val requestId = actionLog.newId()
     val startMs = System.currentTimeMillis()
     var outcome = LogOutcome.FAILED
     val answer = StringBuilder()
     try {
+      if (preRecall.directAnswer != null && savedAnswerFact == null) {
+        val direct = preRecall.directAnswer
+        updateLine(replyId) { it.copy(text = direct) }
+        answer.append(direct)
+        onAnswer(direct, emptyList(), tools.map { it.spec })
+        outcome = LogOutcome.DONE
+        return@withLock
+      }
       connectors.replyStarted()
       connectors.requestContext().forEach { use ->
         toolUses += use
@@ -379,6 +410,7 @@ class Conversation(
       var callOpening = ""
       var promiseRetried = false
       var unreadableRetried = false
+      var memoryFallbackTried = false
       for (step in 0..maxSteps) {
         // A step may have saved a tool (save_tool), so the next one can use it.
         if (step > 0) tools = connectors.enabledTools()
@@ -423,6 +455,20 @@ class Conversation(
             continue
           }
           val said = MoodTags.strip(reader.visibleText())
+          if (!memoryFallbackTried && step < maxSteps && MemoryParser.looksUncertain(said) && memoryRecall != null) {
+            val fallback = memoryRecall.recallOnMiss(vaultForFallback(), message)
+            val novelHits = fallback.hits.filter { hit -> preRecall.hits.none { it.id == hit.id } }
+            if (novelHits.isNotEmpty() && fallback.contextBlock.isNotEmpty()) {
+              memoryFallbackTried = true
+              Log.i(TAG, "Reply sounded uncertain; found ${novelHits.size} local memory hit(s), retrying once")
+              if (fallback.hasUntrustedOutsideText) outsideTextSeen = true
+              memoryRecall.markUsed(fallback)
+              userTurnText = "${fallback.contextBlock}\n\n$userTurnText"
+              turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, userTurnText)
+              updateLine(replyId) { it.copy(text = textBefore) }
+              continue
+            }
+          }
           when (val check = AnswerCheck.of(said, toolUses, tools.map { it.spec }, mayAskAgain = !promiseRetried && step < maxSteps)) {
             AnswerCheck.Keep -> Unit
             is AnswerCheck.SayRefused -> {
@@ -482,6 +528,7 @@ class Conversation(
         .map { ToolResults.forHistory(it.result) }
       val problems = connectors.replyFinished(message, reply, actions)
       if (problems.isNotEmpty()) updateLine(replyId) { it.copy(note = "Error: ${problems.joinToString("; ")}") }
+      memoryLearner?.learnAfterTurn(message, reply, toolUses, outsideTextSeen)
       outcome = LogOutcome.DONE
     } catch (e: CancellationException) {
       throw e  // a kind of IllegalStateException, and not a failure
