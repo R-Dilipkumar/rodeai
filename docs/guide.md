@@ -86,8 +86,8 @@ Each line lets the chat (and your tools) reach more of the phone. Set up only wh
 |---|---|---|
 | Contacts and calendar | `read_data`: find people by name, read events | Android permission |
 | Files | `files`: list, read and write your storage | All files access |
-| Screen control | `screen` and `phone_button`: read the screen, tap, type, scroll, press back or home, open quick settings | Android accessibility service |
-| Shell (Shizuku) | `shell`: Android shell commands with adb-level access | the [Shizuku](https://github.com/RikkaApps/Shizuku) app |
+| Screen control (experimental) | `screen` and `phone_button`: read the screen, tap, type, scroll, press back or home, open quick settings (off by default) | Android accessibility service |
+| Shell (Shizuku) | `shell` and **Record**: Android shell commands, scripts and recording tools (on by default; needs Shizuku running) | the [Shizuku](https://github.com/RikkaApps/Shizuku) app |
 | Termux | your tools that run bash, Python or curl in [Termux](https://f-droid.org/packages/com.termux/) | Termux permission and `allow-external-apps = true` |
 
 ### Your tools
@@ -99,6 +99,7 @@ Tools the chat made for you, or you made by hand. A tool is **steps in order**, 
 Each tool card shows its steps in plain words, which app it uses, an on/off switch, **Ask first**, **Try**, **Edit** and **Delete**.
 
 - A new tool is on, and asks you the first time it runs. Pick **Always allow** to stop asking.
+- **Record** lets you show the app a job once by hand (through Shizuku, no accessibility needed). Name it, do the job, and tap the red Stop button — or **Stop** in the notification while inside Settings (Android hides floating buttons there). On the review screen, **Try it** runs the script against what changed on the phone and shows any approval question inline before you **Save**. Recorded calls become a `call` tool with a 3-second **Cancel** screen over any app; leaving that screen cancels.
 - **New tool** asks the chat to make one from your words. You can watch it work in the chat.
 - **Make one by hand** opens the step editor. One step per line, like:
   `read_data what=contacts find={name} one=true`
@@ -122,7 +123,7 @@ The few tools written in code that everything else is built from. Folded away by
 | `files` | List, read, write and delete files (off until you switch it on) |
 | `notes` | Search your notes, save or forget a fact |
 | `save_tool` | Saves steps that worked as one of your tools |
-| `shell` | One Android shell command (needs Shizuku) |
+| `shell` | Android shell command or script with pipes, loops, variables and arrays (on by default; needs Shizuku) |
 
 ---
 
@@ -232,6 +233,6 @@ Search uses a keyword index (SQLite FTS5) kept in the app's own storage.
 - **Asks first** before risky steps (sending, paying, deleting, uninstalling, calling, raw taps, unknown shell commands), unless Turbo is on; then it still asks before anything that can't be undone.
 - **Per tool:** any of your tools can be switched off or set to ask first.
 - **Never runs**, whatever the model or you say: turning off USB debugging (it would cut off Shizuku), changing the lock screen, factory reset, removing or disabling core system apps, `kill`.
-- **Shell rules:** one command at a time, no pipes, `;`, `&&` or `$`, long output shortened. The rules live in [`ShellPolicy.kt`](../app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt) and are covered by unit tests.
-- **Locked phone:** only harmless look-ups run, like the time or battery. No changes, and no reading files, notes or the screen.
+- **Shell rules:** single commands and full scripts (pipes, loops, variables, arrays) are parsed and checked command by command before running; anything that can't be checked first asks you. The rules live in [`ShellScript.kt`](../app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellScript.kt) and [`ShellPolicy.kt`](../app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt) and are covered by unit tests.
+- **Locked phone:** only harmless look-ups run, like the time or battery (unless *Work while locked* is on under [Hands-free](#hands-free)). No opening apps, messages, files or reading the screen.
 - **After reading outside text** (the screen, a file, a note), sending anything out asks first, so text it read can't quietly steer it into sending your data.

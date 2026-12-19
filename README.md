@@ -121,16 +121,19 @@ A few rules keep it honest:
 
 > **How far screen control is tested:** on an Android 16 emulator with no Shizuku running, its tools switched Wi-Fi and Do Not Disturb off and on and force-stopped an app, when I ran them one step at a time. Asked in plain words, the smaller test model (an uncensored Gemma 4 E2B) didn't finish the job by itself. I haven't tried these with Gemma 4 E4B or on my phone yet.
 
-### Going further with Shizuku (optional)
+- **Record a tool (Shizuku):** tap **Record** in **Tools**, name the job, do it once by hand, and tap the red Stop button (or Stop in the notification while inside Settings). Rodeai reads what changed and turns it into a saved tool with `{blanks}` — a direct `call` with a 3-second Cancel screen for calls, Android's own command for settings/timers/alarms, or replayed presses when no command fits. **Try it** checks the phone before you save, and approval questions show inside the review screen.
 
-Screen control gets there by tapping, like you would. Shizuku skips the taps. This is one of my favourite parts:
+### Going further with Shizuku (recommended)
 
-- **One command instead of several taps.** The `shell` tool runs Android shell commands with the same access a computer gets over USB debugging, without root. Switching Wi-Fi or Do Not Disturb or closing an app becomes one step, and it can read system settings that have no button.
-- **Then keep it.** A shell command that worked can be saved as a step in a tool like any other block, so a buried toggle becomes one ask.
+**Shizuku is the main way to change phone settings and record tools.** Screen control is now off by default and labelled experimental, because small models can still tap the wrong tile on custom phone skins (details in [`docs/phone-tests.md`](docs/phone-tests.md)).
 
-The `shell` tool is off until you switch it on, and it runs through [Shizuku](https://github.com/RikkaApps/Shizuku), a free app you start with Android's own Wireless debugging (or USB). [The guide](docs/guide.md#shizuku) has the steps.
+- **One command instead of several taps.** The `shell` tool is **on by default** (it still needs [Shizuku](https://github.com/RikkaApps/Shizuku) running and allowed in Settings). Switching Wi-Fi or Do Not Disturb, closing an app, or changing dark mode becomes one step.
+- **Run real shell scripts.** Besides single commands, `shell` runs pipes, loops, variables and arrays on the phone without Termux ([`ShellScript.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellScript.kt)). Every command inside is checked first, and anything that can't be checked asks you first.
+- **Then keep it.** A command or recorded job can be saved as a tool like any other block.
 
-Every shell command is checked first ([`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt)): read-only ones just run, risky ones ask you first, and things like a factory reset, turning off USB debugging, changing the lock screen or removing apps the phone needs never run.
+Shizuku is a free app you start with Android's own Wireless debugging (or USB). [The guide](docs/guide.md#shizuku) has the steps.
+
+Every command is checked first ([`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt)): read-only ones just run, risky ones ask you first, and things like a factory reset, turning off USB debugging, changing the lock screen or removing apps the phone needs never run.
 
 ## Bring your own LLM
 
@@ -145,7 +148,7 @@ Turn on Developer options in Settings and you can see and edit the exact instruc
 
 ## Try it
 
-1. **Install:** download `Rodeai-v0.2.2.apk` from [Releases](https://github.com/R-Dilipkumar/rodeai/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
+1. **Install:** download `Rodeai-v0.3.0.apk` from [Releases](https://github.com/R-Dilipkumar/rodeai/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
 2. **Get the model:** tap **Get the model** in the chat, then **Download** on Gemma 4 E4B (about 4.6 GB, Wi-Fi recommended). Or add your own `.gguf` file.
 3. **Ask it for something it can't do yet,** and watch the steps under the reply.
 
@@ -157,11 +160,12 @@ Turn on Developer options in Settings and you can see and edit the exact instruc
 
 ## What it can't do yet
 
-- It doesn't send messages or place calls by itself. It opens the dialer or the message with everything filled in, and you tap. If it's about to tap Send or Call itself with screen control, it asks you first.
+- **Direct calls need Record + permission:** normally it opens the dialer filled in, and you tap. A recorded call saves a `call` tool that places the call after a 3-second Cancel screen over any app (leaving that screen cancels; emergency numbers are refused).
+- It doesn't send messages by itself. It opens the message with everything filled in, and you tap. If it's about to tap Send itself with screen control, it asks you first.
 - It doesn't see pictures. It reads the screen as text, which small models handle better.
 - It isn't fast. Simple requests take about 5 to 15 seconds; jobs in other apps take longer.
-- While it works on a request it shows a "Rodeai is working on your request" notification. Without it, Android slows the app right down when a step opens another app.
-- Voice is experimental and English only.
+- While it works on a request (or runs **Try it** on a recording) it shows a "Rodeai is working on your request" notification. Without it, Android slows or freezes the app when another app comes in front.
+- Voice is experimental and English only; hands-free screen-off listening (*Rest until called* and *Work while locked*) is opt-in in Settings.
 - Small models (under about 2B) pick tools poorly. Gemma 4 E4B is the one tested.
 
 ## How it looks
@@ -291,7 +295,7 @@ A small model on a phone is slow to read, so a few things are there just for spe
 - **Risk levels.** Every tool says whether a call reads, changes or is dangerous ([`ToolSpec.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/tools/ToolSpec.kt)). Risky ones ask you, and anything permanent always asks, even with asking turned off.
 - **Prompt injection.** Text from the screen, a file or a command could carry instructions. Once the model has read any of it, every call that could send data out asks you first. That outside text is also wrapped so it can't turn into the model's control tokens.
 - **Locked phone.** Only harmless look-ups run, like the time or battery. It won't change anything or read your files, notes or screen, so nobody in earshot can make it.
-- **Shell rules in code.** One command at a time, no pipes or `;`, and a list that never runs ([`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt)), covered by unit tests.
+- **Shell rules in code.** Scripts are parsed into commands and checked before running ([`ShellScript.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellScript.kt), [`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt)), covered by unit tests. Anything that can't be checked first asks you.
 
 ## The part that took the longest: tool calls
 
@@ -361,11 +365,11 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 
 ### Tested so far
 
-- **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, the time, finding and opening apps, timers in the Clock app, saying no to a tool, making a new tool end to end, recalling an earlier chat in a new one, the screens and themes, in the debug build. The v0.2.1 release build: the model loads and a timer request works, with the ask-first question. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
-- **Emulator** (Android 16, Gemma 4 E2B): the v0.2.2 release build loads the model and answers a battery question. In the debug build: a battery question, opening Clock, and the ask-before-sending checks: reading a file and then writing it, the same inside a saved tool, and a saved tool that mails a file's text. Each asked first, and saying no gave "I didn't do it". Screen control's own tools, run one step at a time without Shizuku: Wi-Fi and Do Not Disturb off and on, and force-stopping an app. Asked in plain words, E2B didn't finish the Do Not Disturb or Wi-Fi job by itself.
-- **PC tool test** (an uncensored build of Gemma 4 E4B, 56 one-line requests): 89% right with 10 tools and 2,518 tokens of instructions (91% before the v0.2.1 prompt changes). Multi-step jobs on a made-up phone: 7 of 9. It saved new tools for texting and calling a contact, and used a saved one in a later job. Reports are in [`bench/results`](bench/results).
-- **Unit tests:** 219 in `app/src/test`.
-- **Not tested yet:** alarms (they'd leave an alarm on my phone); screen control on my phone with this version, or through E4B; the floating bubble; Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
+- **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, the time, finding and opening apps, timers in the Clock app, saying no to a tool, making a new tool end to end, recalling an earlier chat in a new one, the screens and themes, in the debug build. With Shizuku running (test build): Do Not Disturb, Wi-Fi (turning off asks first), closing Clock without asking, and hands-free screen-off commands (Spotify play/next/pause, silent, DND on/off, a question, refusing Chrome, freeing and reloading memory) using recorded test clips. The v0.2.1 release build: the model loads and a timer request works, with the ask-first question. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
+- **Emulator** (Android 16, Gemma 4 E2B and Shizuku): Record a tool without accessibility (timer, dark mode, screen timeout, location off, Wi-Fi off with `ApprovalBar` inside review for both `Don't` and `Allow`, hotspot page review, recording nothing, and call with the 3-second Cancel screen tested across Cancel/home/back/lock), plus shell scripts with loops, `if`, variables and arrays. Earlier checks verified ask-before-sending checks and step-by-step screen control.
+- **PC tool test** (an uncensored build of Gemma 4 E4B, 56 one-line requests): 89% right with 10 tools and 2,518 tokens of instructions (91% before the v0.2.1 prompt changes). Multi-step jobs on a made-up phone: 7 of 9. With the hands-free prompt changes (63 requests, 2,466 tokens): 58 of 63 (92%, temperature 0) and 10 of 10 jobs. Reports are in [`bench/results`](bench/results).
+- **Unit tests:** 300 in `app/src/test` (292 passing, 8 skipped).
+- **Not tested yet:** Record a tool and in-app LLM script writing on a real phone; Turbo switch and Shizuku-missing replies on the phone; real-voice hands-free across a room and over music; alarms (they'd leave an alarm on my phone); Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
 
 ### Privacy
 
