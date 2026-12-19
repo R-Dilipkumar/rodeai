@@ -3,6 +3,7 @@ package io.github.rdilipkumar.companion.connectors.shell
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -151,6 +152,18 @@ class ShellPolicyTest {
     assertEquals(ShellOutput.DONE, ShellOutput.shown("  \n", null))
     val long = "x".repeat(ShellOutput.MAX_CHARS + 10)
     assertTrue(ShellOutput.shown(long, null).endsWith("10 more characters cut. Use find to keep only the lines you need."))
+  }
+
+  @Test
+  fun forceStopReportsMissingPackages() {
+    val installed = object : PackageFacts by packages {
+      override fun isInstalled(packageName: String) = packageName == "com.google.android.deskclock"
+    }
+    assertEquals("com.android.clock", ShellPolicy.missingStopPackage(listOf("am", "force-stop", "com.android.clock"), installed))
+    assertEquals("com.android.clock", ShellPolicy.missingStopPackage(listOf("cmd", "activity", "force-stop", "com.android.clock"), installed))
+    assertNull(ShellPolicy.missingStopPackage(listOf("am", "force-stop", "com.google.android.deskclock"), installed))
+    assertNull(ShellPolicy.missingStopPackage(listOf("cmd", "activity", "force-stop", "com.google.android.deskclock"), installed))
+    assertNull(ShellPolicy.missingStopPackage(listOf("am", "start", "com.android.clock"), installed))
   }
 
   @Test

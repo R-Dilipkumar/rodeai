@@ -16,7 +16,7 @@ sealed interface AnswerCheck {
   companion object {
     fun of(said: String, steps: List<GemmaPrompt.ToolUse>, specs: List<ToolSpec>, mayAskAgain: Boolean): AnswerCheck {
       val acted = steps.any { !ToolRunner.failed(it.result) && changes(it, specs) }
-      val refused = steps.lastOrNull()?.takeIf { it.result.startsWith(ToolRunner.REFUSED) }
+      val refused = steps.lastOrNull()?.takeIf { ToolRunner.isRefused(it.result) }
       if (refused != null) {
         if (acted || Promises.mentionsRefusal(said)) return Keep
         return SayRefused(refused.call.name, "I didn't do it: ${refused.call.name} needs your OK, and it wasn't given.")

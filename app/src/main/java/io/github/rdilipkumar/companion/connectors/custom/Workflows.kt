@@ -100,7 +100,7 @@ object Workflows {
         val result = runStep(ToolCall(step.tool, filled))
         val shown = ToolResults.forHistory(result).take(STEP_RESULT_CHARS)
         lines += "Step ${index + 1} ${step.tool}: $shown"
-        if (result.startsWith(ToolRunner.REFUSED)) {
+        if (ToolRunner.isRefused(result)) {
           // Reads as the user's no to the whole tool, so the reply can't claim it was done.
           throw ToolFailure("${ToolRunner.REFUSED.removePrefix(ToolRunner.ERROR).trim()} ${workflow.name} stopped at step ${index + 1} (${step.tool}).")
         }

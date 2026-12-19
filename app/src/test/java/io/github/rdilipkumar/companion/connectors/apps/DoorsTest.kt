@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.connectors.apps
 
+import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -156,6 +157,8 @@ class DoorsTest {
     assertEquals(mapOf(hour to 7, minutes to 30, skipUi to true), Doors.extras(listOf("hour=7", "minutes=30"), Doors.SET_ALARM))
     assertEquals(mapOf("length" to 300), Doors.extras(listOf("length=300"), Doors.SEND))
     assertEquals(mapOf(hour to 5, skipUi to true), Doors.extras(listOf("time=5"), Doors.SET_ALARM))
+    val fromMap = ToolArguments(mapOf("extras" to mapOf("length" to 120L))).textListOrEmpty("extras")
+    assertEquals(mapOf(length to 120, skipUi to true), Doors.extras(fromMap, Doors.SET_TIMER))
   }
 
   @Test

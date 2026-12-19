@@ -12,6 +12,8 @@ interface PackageFacts {
   fun keepsPhoneWorking(packageName: String): Boolean
 
   fun isPreinstalled(packageName: String): Boolean
+
+  fun isInstalled(packageName: String): Boolean = true
 }
 
 object ShellPolicy {
@@ -140,6 +142,19 @@ object ShellPolicy {
   }
 
   private val closesApps = setOf("force-stop", "kill")
+
+  /** Android's `am force-stop` exits 0 for unknown packages; return the missing name so callers can fail loudly. */
+  fun missingStopPackage(words: List<String>, packages: PackageFacts): String? {
+    val program = words.firstOrNull()?.substringAfterLast('/')?.lowercase() ?: return null
+    val subAt = when {
+      program == "am" -> 1
+      program == "cmd" && words.getOrNull(1)?.equals("activity", ignoreCase = true) == true -> 2
+      else -> return null
+    }
+    if (words.getOrNull(subAt)?.lowercase() != "force-stop") return null
+    val pkg = words.drop(subAt + 1).firstOrNull { !it.startsWith("-") && packageName.matches(it) } ?: return null
+    return if (packages.isInstalled(pkg)) null else pkg
+  }
 
   /** True when [command] hands data to another app (am start, a broadcast, a content write), which can carry it off the phone. */
   fun sendsOut(command: String): Boolean = try {

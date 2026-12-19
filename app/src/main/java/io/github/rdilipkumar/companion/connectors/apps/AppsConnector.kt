@@ -134,8 +134,9 @@ class AppsConnector(
     val extras = Doors.extras(arguments.textListOrEmpty("extras"), action)
     action?.let { Doors.missingClockValue(it, extras) }?.let { throw ToolInputException(it) }
     if (action == Doors.WEB_SEARCH) return webSearch(text ?: target ?: throw ToolInputException("Say what to search for in text."))
-    val targetApp = target?.takeIf { !Doors.isAddress(it) }?.let { findApp(it, allApps()) }
-    val app = arguments.textOrNull("app")?.let { findApp(it, allApps()) } ?: targetApp
+    val isClockIntent = action == Doors.SET_TIMER || action == Doors.SET_ALARM
+    val targetApp = target?.takeIf { !Doors.isAddress(it) && !(isClockIntent && it.lowercase() in clockPlaceholders) }?.let { findApp(it, allApps()) }
+    val app = arguments.textOrNull("app")?.takeIf { !(isClockIntent && it.lowercase() in clockPlaceholders) }?.let { findApp(it, allApps()) } ?: targetApp
     if (app?.packageName == context.packageName) throw ToolInputException("do can't point back into this app.")
     val plainOpen = (action == null || action == Doors.VIEW) && text == null && extras.isEmpty() && type == null
     if (plainOpen && targetApp != null) return openApp(targetApp)
@@ -280,5 +281,6 @@ class AppsConnector(
 
   private companion object {
     const val SEARCH_URL = "https://www.google.com/search?q="
+    val clockPlaceholders = setOf("timer", "timers", "alarm", "alarms", "clock app", "timer app", "alarm app", "system", "default", "android")
   }
 }

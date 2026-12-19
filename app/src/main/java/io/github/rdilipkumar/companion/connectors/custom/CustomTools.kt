@@ -172,7 +172,13 @@ object CustomTools {
       CustomAction.TERMUX -> setOf(Need.TERMUX)
       CustomAction.LINK, CustomAction.INTENT, CustomAction.STEPS -> emptySet()
     },
-    explain = { _ -> plainSteps(tool).joinToString(", then ") { it.replaceFirstChar(Char::lowercase) } + "." },
+    explain = { arguments ->
+      val filled = arguments.mapValues { it.value?.toString().orEmpty() }
+      plainSteps(tool).joinToString(", then ") { step ->
+        placeholder.replace(step) { match -> filled[match.groupValues[1]]?.takeIf { it.isNotEmpty() } ?: match.value }
+          .replaceFirstChar(Char::lowercase)
+      } + "."
+    },
   )
 
   /** What the tool does, one plain line per step, with its {blanks} as they are. */

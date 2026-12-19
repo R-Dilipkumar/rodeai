@@ -45,6 +45,11 @@ class OutsideTextsTest {
     assertFalse(OutsideTexts.inHistory(earlier(use("phone", "Saturday", "action" to "time")), specs))
     assertTrue(OutsideTexts.inHistory(earlier(use("notes", "The X key is …", "action" to "search")), specs))
     assertFalse(OutsideTexts.inHistory(earlier(use("notes", "Saved.", "action" to "save")), specs))
+    listOf("Done.", "Night mode: yes", "Night mode: no", "Night mode: auto").forEach { reply ->
+      assertFalse(reply, OutsideTexts.brings(use("shell", reply), specs))
+      assertFalse(reply, OutsideTexts.inHistory(earlier(use("shell", reply)), specs))
+    }
+    assertTrue(OutsideTexts.inHistory(earlier(use("shell", "level: 80")), specs))
   }
 
   @Test

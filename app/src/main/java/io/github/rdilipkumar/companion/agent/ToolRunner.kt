@@ -134,5 +134,8 @@ class ToolRunner(
     const val REFUSED = "Error: the user said no, so "
 
     fun failed(result: String): Boolean = result.startsWith(ERROR)
+
+    /** Matches both ToolRunner.REFUSED and connector refusals ("Error: The user said no or didn't answer..."). */
+    fun isRefused(result: String): Boolean = result.startsWith("Error: the user said no", ignoreCase = true)
   }
 }

@@ -34,6 +34,7 @@ class AnswerCheckTest {
   @Test
   fun aHiddenRefusalIsSaid() {
     assertTrue(check("I've paused the music.", refused) is AnswerCheck.SayRefused)
+    assertTrue(check("I'll try it again.", step("Error: The user said no or didn't answer, so \"svc wifi disable\" didn't run.")) is AnswerCheck.SayRefused)
     assertEquals(AnswerCheck.Keep, check("I've paused one, but not the other.", worked, refused))
   }
 }

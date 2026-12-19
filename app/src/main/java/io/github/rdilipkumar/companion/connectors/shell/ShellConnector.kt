@@ -47,6 +47,11 @@ class ShellRunner(private val context: Context, private val approvals: Approvals
   suspend fun run(command: List<String>, find: String?): String {
     val shown = command.joinToString(" ")
     allow(shown, verdict(command), stepAside = command.first() == "input")
+    ShellPolicy.missingStopPackage(command, packages)?.let { pkg ->
+      val hint = suggestInstalled(pkg)
+      val tail = if (hint != null) " Did you mean $hint?" else " Call find_app first to get the exact package name."
+      throw ToolFailure("No app with package \"$pkg\" is installed.$tail")
+    }
     markRawTap(command)
     return output(shown, ShizukuShell.run(context, *command.toTypedArray()), find)
   }
@@ -70,6 +75,16 @@ class ShellRunner(private val context: Context, private val approvals: Approvals
     return ShellOutput.shown(result.output, find)
   }
 
+  private fun suggestInstalled(missingPkg: String): String? {
+    val tail = missingPkg.substringAfterLast('.').lowercase().takeIf { it.length >= 3 } ?: return null
+    val pm = context.packageManager
+    val match = pm.getInstalledApplications(0).firstOrNull { app ->
+      val label = pm.getApplicationLabel(app).toString().lowercase()
+      app.packageName.substringAfterLast('.').lowercase() == tail || label == tail || tail in label
+    } ?: return null
+    return "${pm.getApplicationLabel(match)} (${match.packageName})"
+  }
+
   private fun markRawTap(command: List<String>) {
     val at = command.indexOfFirst { it.equals("tap", ignoreCase = true) }
     if (command.first() != "input" || at < 0) return
@@ -86,6 +101,13 @@ private class InstalledPackages(private val context: Context) : PackageFacts {
 
   override fun isPreinstalled(packageName: String): Boolean = try {
     context.packageManager.getApplicationInfo(packageName, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0
+  } catch (_: PackageManager.NameNotFoundException) {
+    false
+  }
+
+  override fun isInstalled(packageName: String): Boolean = try {
+    context.packageManager.getPackageInfo(packageName, 0)
+    true
   } catch (_: PackageManager.NameNotFoundException) {
     false
   }

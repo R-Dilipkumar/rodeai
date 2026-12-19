@@ -43,6 +43,7 @@ class CustomToolsTest {
       CustomTools.plainSteps(callContact),
     )
     assertEquals("read contacts matching {name} (one match), then do dial tel:{step1}.", CustomTools.spec(callContact).explain!!(emptyMap()))
+    assertEquals("read contacts matching Mom (one match), then do dial tel:{step1}.", CustomTools.spec(callContact).explain!!(mapOf("name" to "Mom")))
     assertEquals(listOf("Open https://www.youtube.com/results?search_query={query}"), CustomTools.plainSteps(search))
   }
 

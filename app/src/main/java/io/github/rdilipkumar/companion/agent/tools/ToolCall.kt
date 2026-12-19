@@ -35,6 +35,7 @@ class ToolArguments(private val values: Map<String, Any?>) {
     return when (val value = values[name]) {
       null -> emptyList()
       is List<*> -> value.map { it?.toString()?.trim().orEmpty() }
+      is Map<*, *> -> value.entries.map { (k, v) -> "${k?.toString()?.trim().orEmpty()}=${v?.toString()?.trim().orEmpty()}" }
       is String -> value.trim().let { if (it.startsWith('[') && it.endsWith(']')) it.substring(1, it.length - 1) else it }
         .split(',', '\n').map { it.trim().removeSurrounding("\"").trim() }
       else -> throw ToolInputException("$name must be a list of text")
