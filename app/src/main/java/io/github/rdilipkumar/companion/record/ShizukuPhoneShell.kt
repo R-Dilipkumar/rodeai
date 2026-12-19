@@ -23,6 +23,8 @@ class ShizukuPhoneShell(
   override suspend fun checked(line: String): String = try {
     shell.run(line, find = null)
   } catch (e: ToolFailure) {
+    // A refusal must abort the run instead of letting ScriptWriter retry or fall back to presses.
+    if (e.message?.startsWith("The user said no") == true) throw e
     "Error: ${e.message}"
   } catch (e: ToolInputException) {
     "Error: ${e.message}"

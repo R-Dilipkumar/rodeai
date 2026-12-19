@@ -101,9 +101,22 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
   /** Each stretch of typing in one field as one step with what was there at the end. */
   private fun typing(seen: List<Seen>): List<Timed> {
     val runs = mutableListOf<MutableList<Typed>>()
-    for (typed in seen.filterIsInstance<Typed>().filter { it.field.app != ownPackage }) {
-      val last = runs.lastOrNull()
-      if (last != null && sameField(last.last().field, typed.field)) last += typed else runs += mutableListOf(typed)
+    var moved = false
+    for (event in seen) {
+      when (event) {
+        is Showed -> moved = true
+        is Touched -> if (event.under.window == WindowKind.APP && event.under.app != ownPackage) moved = true
+        is Clicked -> if (event.spot.app != ownPackage) moved = true
+        is Typed -> {
+          if (event.field.app == ownPackage) continue
+          val last = runs.lastOrNull()
+          val lastField = last?.last()?.field
+          val same = lastField != null && sameField(lastField, event.field) && !(moved && lastField.viewId.isEmpty())
+          if (same) last += event else runs += mutableListOf(event)
+          moved = false
+        }
+        is Scrolled -> Unit
+      }
     }
     return runs.mapNotNull { run ->
       val text = run.last().text.ifBlank { run.lastOrNull { it.text.isNotBlank() }?.text }?.trim() ?: return@mapNotNull null

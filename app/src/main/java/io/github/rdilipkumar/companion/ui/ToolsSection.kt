@@ -331,7 +331,7 @@ private fun TryTool(viewModel: CompanionViewModel, tool: Tool) {
 }
 
 @Composable
-private fun ApprovalBar(viewModel: CompanionViewModel) {
+internal fun ApprovalBar(viewModel: CompanionViewModel) {
   val approval by viewModel.approvals.pending.collectAsStateWithLifecycle()
   approval?.let { request ->
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {

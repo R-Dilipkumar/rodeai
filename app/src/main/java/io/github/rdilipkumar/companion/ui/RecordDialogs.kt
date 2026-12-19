@@ -166,6 +166,7 @@ fun RecordingReview(viewModel: CompanionViewModel) {
             SelectionContainer { Text(tool.template, fontSize = 12.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace, color = harness.ink) }
           }
         }
+        ApprovalBar(viewModel)
         (result ?: review.tried)?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = harness.ink) }
         draft.tool?.let { tool ->
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

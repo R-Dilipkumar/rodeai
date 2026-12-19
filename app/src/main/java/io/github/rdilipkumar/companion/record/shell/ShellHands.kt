@@ -24,6 +24,8 @@ object ShellHands {
   private const val SCROLLS = 6
   private const val AFTER_SCROLL_MS = 700L
   private const val MAX_WORDS = 40
+  private const val SCREEN_WAIT_MS = 1500L
+  private const val SCREEN_POLL_MS = 100L
 
   @JvmStatic
   fun main(arguments: Array<String>) {
@@ -45,7 +47,7 @@ object ShellHands {
         true
       }
       "screen" -> {
-        println(Json.encodeToString(FrontScreen.serializer(), front(eyes.windows())))
+        println(Json.encodeToString(FrontScreen.serializer(), frontWhenReady(eyes)))
         true
       }
       "press" -> press(eyes, arguments.drop(1))
@@ -56,6 +58,17 @@ object ShellHands {
         false
       }
     }
+  }
+
+  /** Right after UiAutomation connects, Android may briefly report no windows; poll briefly before returning empty. */
+  private fun frontWhenReady(eyes: ShellEyes): FrontScreen {
+    val giveUpAt = SystemClock.uptimeMillis() + SCREEN_WAIT_MS
+    var now = front(eyes.windows())
+    while (now.app.isEmpty() && now.words.isEmpty() && SystemClock.uptimeMillis() < giveUpAt) {
+      Thread.sleep(SCREEN_POLL_MS)
+      now = front(eyes.windows())
+    }
+    return now
   }
 
   private fun front(windows: List<ScreenWindow>): FrontScreen {

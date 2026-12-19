@@ -142,7 +142,7 @@ object ShizukuShell {
       errReader.join(READER_JOIN_MS)
       if (outReader.isAlive || errReader.isAlive) throw ToolFailure("The output of $words couldn't be read in time.")
       val code = process.exitValue()
-      if (code != 0) Log.w(TAG, "$words exited $code: ${err.take(200)}")
+      if (code != 0) Log.w(TAG, "$words exited $code: ${err.ifBlank { out }.take(200)}")
       ShellResult(code, if (code == 0) out.toString() else err.toString().ifBlank { out.toString() })
     } catch (e: CancellationException) {
       throw e

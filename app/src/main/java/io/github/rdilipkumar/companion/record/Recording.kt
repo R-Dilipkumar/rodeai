@@ -182,7 +182,7 @@ class Recording(
       return written.lines to if (written.tries == 1) "It works: the phone ended up the same as when you did it." else "It works now: the script was corrected ${written.tries - 1} times."
     }
     val presses = PhoneScript.ofPresses(story.steps)
-    if (presses != null) {
+    if (presses != null && presses != first) {
       putBack(story)
       if (writer.check(story, presses).wrong.isEmpty()) {
         return presses to "No command could do it, so it presses the same buttons you did. That works."

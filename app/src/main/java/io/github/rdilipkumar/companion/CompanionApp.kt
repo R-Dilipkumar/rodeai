@@ -32,6 +32,7 @@ import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.record.PhoneScript
 import io.github.rdilipkumar.companion.record.Recording
 import io.github.rdilipkumar.companion.record.RecordingHelp
+import io.github.rdilipkumar.companion.record.RecordingState
 import io.github.rdilipkumar.companion.record.ShizukuPhoneShell
 import io.github.rdilipkumar.companion.ui.panel.CardActivity
 import io.github.rdilipkumar.companion.ui.panel.Overlay
@@ -75,6 +76,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -210,7 +212,9 @@ class CompanionApp : Application() {
   val conversation: Conversation by lazy {
     Conversation(this, settings, connectors, approvals, scope, actionLog).also { created ->
       scope.launch {
-        created.writing.collect { working ->
+        combine(created.writing, recording.state) { writing, rec ->
+          writing || rec is RecordingState.Reading || (rec is RecordingState.Review && rec.trying)
+        }.collect { working ->
           if (working) ReplyWorkService.start(this@CompanionApp) else ReplyWorkService.stop(this@CompanionApp)
         }
       }

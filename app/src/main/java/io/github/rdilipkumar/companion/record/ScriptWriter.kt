@@ -122,7 +122,12 @@ class ScriptWriter(private val ask: suspend (prompt: String) -> String, private 
   /** Runs [lines] and returns what each said, and what isn't as it was after the recording. */
   suspend fun check(story: Story, lines: List<String>): Checked {
     val before = runner.state()
-    val answers = lines.map { runner.run(it) }
+    val answers = mutableListOf<String>()
+    for (line in lines) {
+      val answer = runner.run(line)
+      answers += answer
+      if (stopped(answer)) break
+    }
     val after = runner.state()
     val changes = after.since(before, story.apps)
     if (story.changes.isNotEmpty()) {
@@ -148,6 +153,9 @@ class ScriptWriter(private val ask: suspend (prompt: String) -> String, private 
     private const val USER = "user"
     private const val MODEL = "model"
     private val complaint = Regex("error|exception|usage|unable|unknown|not found|invalid|not on the screen|no such|bad |didn't|can't", RegexOption.IGNORE_CASE)
+    private val fatalStep = Regex("^(Not on the screen|There's no field to type in|Error: no such app|Error: open takes|Enter didn't work|Typing didn't work|Pressing .+ didn't work)")
+
+    private fun stopped(answer: String): Boolean = fatalStep.containsMatchIn(answer.trim())
 
     fun stillWrong(story: Story, changes: List<Change>, front: String, words: List<String>): List<String> {
       if (story.changes.isEmpty()) {

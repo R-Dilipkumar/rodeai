@@ -106,4 +106,20 @@ class ScriptWriterTest {
 val names = listOf("INTERNAL_STORAGE_SETTINGS", "TETHER_PROVISIONING_UI", "TETHER_SETTINGS", "MOBILE_NETWORK_LIST", "SOUND_SETTINGS")
     assertEquals("TETHER_SETTINGS", Story.fitting(names, "pressed Network & internet, Mobile", "Press Hotspot & tethering").first())
   }
+
+  @Test
+  fun `checking stops after a step that could not find its button`() = runBlocking {
+    val ran = mutableListOf<String>()
+    val phone = object : ScriptRunner {
+      override suspend fun run(line: String): String {
+        ran += line
+        return if (line.startsWith("press")) "Not on the screen: Create contact." else "Opened."
+      }
+      override suspend fun state() = PhoneState.read("#front\na/.B")
+      override suspend fun words() = listOf("Other")
+    }
+    val checked = ScriptWriter({ "" }, phone).check(story, listOf("open com.example.app", "press \"Create contact\"", "type \"Kiran\"", "press \"Save\""))
+    assertEquals(listOf("open com.example.app", "press \"Create contact\""), ran)
+    assertTrue(checked.wrong.isNotEmpty())
+  }
 }

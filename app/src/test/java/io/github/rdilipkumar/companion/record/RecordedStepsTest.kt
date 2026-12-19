@@ -205,4 +205,22 @@ class RecordedStepsTest {
     assertTrue(under.password)
     assertNull(under.spot)
   }
+
+  @Test
+  fun `typing in two unnamed fields with a tap between stays two steps`() {
+    val unnamed = Spot(dialer, "", "", "EditText")
+    val first = spot("First name")
+    val phone = spot("Phone")
+    val seen = listOf(
+      touch(1000, first),
+      Clicked(1050, first),
+      Typed(1200, unnamed, "Sur"),
+      Typed(1400, unnamed, "Suresh"),
+      touch(2000, phone),
+      Clicked(2050, phone),
+      Typed(2200, unnamed, "555"),
+      Typed(2400, unnamed, "5550100009"),
+    )
+    assertEquals(listOf(OpenApp(dialer), Tap(first), Type(unnamed, "Suresh"), Tap(phone), Type(unnamed, "5550100009")), steps.of(seen))
+  }
 }
