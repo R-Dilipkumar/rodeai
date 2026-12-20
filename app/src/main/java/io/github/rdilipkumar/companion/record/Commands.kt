@@ -45,6 +45,15 @@ object Commands {
     return "settings put $table $key ${ShellHandsCommand.quoted(value).takeIf { value.isEmpty() || value.any { c -> !c.isLetterOrDigit() && c !in "._-:/" } } ?: value}"
   }
 
+  /**
+   * Without the plain settings that moved along with a switch: turning Wi-Fi on also changes settings of the phone's own
+   * (HyperOS sets mobile_data_always_on), which the switch's command brings about by itself or Android does anyway.
+   */
+  fun withoutSideEffects(changes: List<Change>): List<Change> {
+    if (changes.none { change -> setting(change.what, change.after)?.startsWith("settings put") == false }) return changes
+    return changes.filterNot { change -> setting(change.what, change.after)?.startsWith("settings put") == true }
+  }
+
   /** A whole script when every change has a certain command, so no model is needed; else null. */
   fun certain(story: Story): List<String>? {
     if (story.changes.isEmpty()) return null

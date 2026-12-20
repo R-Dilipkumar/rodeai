@@ -122,4 +122,12 @@ val names = listOf("INTERNAL_STORAGE_SETTINGS", "TETHER_PROVISIONING_UI", "TETHE
     assertEquals(listOf("open com.example.app", "press \"Create contact\""), ran)
     assertTrue(checked.wrong.isNotEmpty())
   }
+
+  @Test
+  fun `settings that move along with a switch aren't part of the job`() {
+    val wifi = Change("setting global wifi_on", "0", "1")
+    val alongside = Change("setting global mobile_data_always_on", "1", "0")
+    assertEquals(listOf(wifi), Commands.withoutSideEffects(listOf(wifi, alongside)))
+    assertEquals(listOf(alongside), Commands.withoutSideEffects(listOf(alongside)))
+  }
 }

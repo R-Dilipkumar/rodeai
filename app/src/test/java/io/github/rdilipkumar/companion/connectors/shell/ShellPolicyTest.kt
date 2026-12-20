@@ -161,6 +161,7 @@ class ShellPolicyTest {
     }
     assertEquals("com.android.clock", ShellPolicy.missingStopPackage(listOf("am", "force-stop", "com.android.clock"), installed))
     assertEquals("com.android.clock", ShellPolicy.missingStopPackage(listOf("cmd", "activity", "force-stop", "com.android.clock"), installed))
+    assertEquals("Clock", ShellPolicy.missingStopPackage(listOf("am", "force-stop", "Clock"), installed))
     assertNull(ShellPolicy.missingStopPackage(listOf("am", "force-stop", "com.google.android.deskclock"), installed))
     assertNull(ShellPolicy.missingStopPackage(listOf("cmd", "activity", "force-stop", "com.google.android.deskclock"), installed))
     assertNull(ShellPolicy.missingStopPackage(listOf("am", "start", "com.android.clock"), installed))

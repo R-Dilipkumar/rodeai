@@ -250,7 +250,7 @@ class Recording(
     // Taken before the state is read: the clocks are the first thing in it, and the rest takes seconds.
     val doneAgoS = recorded.lastAtMs(seen)?.let { (SystemClock.uptimeMillis() - it) / 1000 }?.coerceIn(0, MAX_AGO_S) ?: 0
     val after = script.stateNow()
-    val changes = ToolMaker.meant(title, after.since(withContext(Dispatchers.IO) { PhoneState.read(beforeFile.readText()) }, apps, doneAgoS.toInt()))
+    val changes = Commands.withoutSideEffects(ToolMaker.meant(title, after.since(withContext(Dispatchers.IO) { PhoneState.read(beforeFile.readText()) }, apps, doneAgoS.toInt())))
     if (steps.isEmpty() && changes.isEmpty()) {
       return Draft(title, null, emptyList(), steps, problem = "Nothing was recorded.")
     }
