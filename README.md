@@ -148,8 +148,8 @@ Turn on Developer options in Settings and you can see and edit the exact instruc
 
 ## Try it
 
-1. **Install:** download `Rodeai-v0.3.0.apk` from [Releases](https://github.com/R-Dilipkumar/rodeai/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
-2. **Get the model:** tap **Get the model** in the chat, then **Download** on Gemma 4 E4B (about 4.6 GB, Wi-Fi recommended). Or add your own `.gguf` file.
+1. **Install:** download `Rodeai-v0.4.0.apk` from [Releases](https://github.com/R-Dilipkumar/rodeai/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
+2. **Get the model:** tap **Get the model** in the chat, then **Download** on Nemotron 3.5 Bolt E4B (about 6.2 GB, Wi-Fi recommended; Gemma 4 E4B, 4.6 GB, is there too). Or add your own `.gguf` file.
 3. **Ask it for something it can't do yet,** and watch the steps under the reply.
 
 **You'll need** an Android 12+ phone with an arm64 chip and about 8 GB of memory or more (the model uses about 6 GB while loaded).
@@ -166,7 +166,7 @@ Turn on Developer options in Settings and you can see and edit the exact instruc
 - It isn't fast. Simple requests take about 5 to 15 seconds; jobs in other apps take longer.
 - While it works on a request (or runs **Try it** on a recording) it shows a "Rodeai is working on your request" notification. Without it, Android slows or freezes the app when another app comes in front.
 - Voice is experimental and English only; hands-free screen-off listening (*Rest until called* and *Work while locked*) is opt-in in Settings.
-- Small models (under about 2B) pick tools poorly. Gemma 4 E4B is the one tested.
+- Small models (under about 2B) pick tools poorly. Nemotron 3.5 Bolt E4B, NVIDIA's Gemma 4 E4B trained further for tool use, is the default.
 
 ## How it looks
 

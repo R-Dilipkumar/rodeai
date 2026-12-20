@@ -40,7 +40,7 @@ The model that decides what to say and which tool to use. The phone runs one at 
 
 ### Download the model
 
-**Gemma 4 E4B** from Hugging Face (about 4.6 GB). It's the model the app is built and tested with, and it needs a phone with about 8 GB of memory or more. You only need Wi-Fi or data for the download; after that everything is offline.
+**Nemotron 3.5 Bolt E4B** from Hugging Face (about 6.2 GB), NVIDIA's Gemma 4 E4B trained further for tool use; Gemma 4 E4B (about 4.6 GB) is offered too. It's the model the app is built for, and it needs a phone with about 8 GB of memory or more. You only need Wi-Fi or data for the download; after that everything is offline.
 
 - The download is pinned to one exact file and its hash is checked.
 - Keep the app open while it downloads (the screen stays on). If it stops, it carries on from where it was.
