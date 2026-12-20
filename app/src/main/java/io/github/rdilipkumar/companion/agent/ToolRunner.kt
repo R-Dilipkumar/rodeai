@@ -7,6 +7,7 @@ import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
+import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import io.github.rdilipkumar.companion.agent.tools.ToolResults
@@ -34,6 +35,8 @@ class ToolRunner(
     val outsideTextSeen: Boolean = false,
     /** The call this one runs inside, like the workflow a step belongs to. */
     val parentId: Long? = null,
+    /** What the user wrote for this request, when a person asked for it. */
+    val userWords: String? = null,
   )
 
   private class Checked(val result: String, val outcome: LogOutcome, val approval: String?)
@@ -79,7 +82,7 @@ class ToolRunner(
     }
     val askFirst = settings.toolConfig(call.name).asksFirst(spec)
     // Text from the screen, a file or a command may be steering the model, so carrying data out asks even with asking off.
-    val steered = origin.outsideTextSeen && spec.sendsOut(call.arguments)
+    val steered = origin.outsideTextSeen && spec.sendsOut(call.arguments) && !fromUsersWords(call, spec, origin.userWords)
     val permanent = spec.permanent(call.arguments)
     var approval: String? = null
     if (risk == Risk.DANGER || askFirst || steered || permanent) {
@@ -132,6 +135,23 @@ class ToolRunner(
   companion object {
     const val ERROR = "Error:"
     const val REFUSED = "Error: the user said no, so "
+    private const val MEANINGFUL_LETTERS = 4
+
+    /**
+     * Every value of [call] came from what the user wrote: each number and each word of four letters or more is in it (the
+     * model may still say "I am" for "I'm"). Outside text can't be steering such a call. A value from a param's own
+     * choices, like action=save, is the tool's word, not anyone's text.
+     */
+    fun fromUsersWords(call: ToolCall, spec: ToolSpec, userWords: String?): Boolean {
+      val said = words(userWords ?: return false).toSet()
+      return call.arguments.all { (name, value) ->
+        val text = value?.toString().orEmpty()
+        spec.params.firstOrNull { it.name == name }?.choices?.any { it.equals(text, ignoreCase = true) } == true ||
+          words(text).all { it in said || it.length < MEANINGFUL_LETTERS && it.any(Char::isLetter) }
+      }
+    }
+
+    private fun words(text: String) = Regex("\\p{L}+|\\d+").findAll(text.lowercase()).map { it.value }.toList()
 
     fun failed(result: String): Boolean = result.startsWith(ERROR)
 

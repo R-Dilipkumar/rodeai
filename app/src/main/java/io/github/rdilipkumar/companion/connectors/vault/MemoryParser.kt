@@ -9,7 +9,7 @@ object MemoryParser {
     RegexOption.IGNORE_CASE,
   )
   private val uncertaintyPattern = Regex(
-    """\b(?:don't know|do not know|not sure|no idea|couldn't find|can't find|don't have that|don't remember|can't remember|i haven't been told|no matching|don't know which|don't know its|tell me what|can you tell me)\b""",
+    """\b(?:don't know|do not know|not sure|no idea|(?:do not|don't) have\b|no information|could not find|couldn't find|found nothing|couldn't find|can't find|don't have that|don't remember|can't remember|i haven't been told|no matching|don't know which|don't know its|tell me what|can you tell me)\b""",
     RegexOption.IGNORE_CASE,
   )
   private val broadMemoryPattern = Regex(

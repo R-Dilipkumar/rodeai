@@ -44,5 +44,7 @@ class AnswerCheckTest {
     assertEquals(AnswerCheck.SayUnknown, AnswerCheck.of("Your notes don't mention a gym locker.", listOf(nothing), emptyList(), mayAskAgain = true, asked = "what is my gym locker code?"))
     assertEquals(AnswerCheck.Keep, AnswerCheck.of(AnswerCheck.UNKNOWN, listOf(nothing), emptyList(), mayAskAgain = true, asked = "what is my gym locker code?"))
     assertEquals(AnswerCheck.Keep, AnswerCheck.of("Tokyo.", listOf(nothing), emptyList(), mayAskAgain = false, asked = "what is the capital of Japan?"))
+    assertEquals(AnswerCheck.SayUnknown, AnswerCheck.of("I do not have information about your car's number plate.", emptyList(), emptyList(), mayAskAgain = true, asked = "what is my car's number plate?"))
+    assertEquals(AnswerCheck.Keep, AnswerCheck.of("Kavya is your sister.", emptyList(), emptyList(), mayAskAgain = true, asked = "what is my sister called?"))
   }
 }

@@ -397,7 +397,7 @@ class Conversation(
       }
       suspend fun runAndKeep(call: ToolCall, thought: String = "") {
         val stepStartMs = System.currentTimeMillis()
-        val ran = runTool(call, tools, ToolRunner.Origin(source, chatId, requestId, outsideTextSeen))
+        val ran = runTool(call, tools, ToolRunner.Origin(source, chatId, requestId, outsideTextSeen, userWords = message))
         val hint = SaveHint.after(GemmaPrompt.ToolUse(call, ran), toolUses, connectors.oftenChangedToolNames())
         val result = if (hint == null) ran else "$ran\n\n$hint"
         val use = GemmaPrompt.ToolUse(call, result, thought, System.currentTimeMillis() - stepStartMs)

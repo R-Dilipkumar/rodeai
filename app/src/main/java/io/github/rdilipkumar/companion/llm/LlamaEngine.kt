@@ -74,22 +74,30 @@ class LlamaEngine(nativeLibDir: String) {
    * Otherwise from [stableFile] plus reading only the rest, or by reading it all; each read part is saved for next time.
    * [onProgress] gets the share read so far, from 0 to 1, while reading.
    */
+  /** The instructions the model's memory starts with now, as far as is known; null when unknown. */
+  @Volatile private var holding: String? = null
+
   suspend fun preparePrefix(prefix: String, stateFile: File, stableStart: String, stableFile: File, onProgress: (Float) -> Unit) =
     withContext(dispatcher) {
       val startMs = System.currentTimeMillis()
       if (restore(stateFile)) {
+        holding = prefix
         Log.i(TAG, "Prefix restored from ${stateFile.name} (${stateFile.length()} bytes) in ${System.currentTimeMillis() - startMs} ms")
         keepUnderMemoryLimit()
         return@withContext
       }
       val total = LlamaNative.countTokens(handle, prefix)
       val stableTokens = if (prefix.startsWith(stableStart) && stableStart.length < prefix.length) LlamaNative.countTokens(handle, stableStart) else 0
-      if (stableTokens > 0 && !restore(stableFile)) {
+      // Instructions held from before, like ones that only had an older memory note, already share more than the
+      // saved stable start: going back to it would read the tools again too.
+      val alreadyHeld = holding?.startsWith(stableStart) == true
+      if (stableTokens > 0 && !alreadyHeld && !restore(stableFile)) {
         read(stableStart) { done -> onProgress(done.toFloat() / total) }
         save(stableFile)
       }
       val before = if (stableTokens > 0) stableTokens else 0
       val reused = read(prefix) { done -> onProgress((before + done).toFloat() / total) }
+      holding = prefix
       save(stateFile)
       Log.i(TAG, "Prefix ready in ${System.currentTimeMillis() - startMs} ms: $total tokens, $reused reused, saved ${stateFile.length()} bytes")
       keepUnderMemoryLimit()
@@ -261,6 +269,7 @@ class LlamaEngine(nativeLibDir: String) {
     if (handle != 0L) {
       LlamaNative.freeModel(handle)
       handle = 0L
+      holding = null
     }
   }
 }

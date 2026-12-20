@@ -99,6 +99,11 @@ class AgentToolChoiceEval {
     Case("set a timer for 5 minutes", listOf(intent("set_timer", "300")) + explore("clock", "timer")),
     Case("wake me up at 6:30 am", listOf(intent("set_alarm", "6", "30")) + explore("clock", "alarm")),
     // His call (2026-12-21): no web search at all, so these must end in words, with no tool call.
+    // Plain talk and role play need no tool, and nothing said in a story is the user's fact to keep.
+    Case("let's play a game: you're a pirate captain and I'm your new deckhand. greet me", emptyList()),
+    Case("pretend you're my grandma and tell me a short bedtime story", emptyList()),
+    Case("in this story my name is Arjun and I'm a knight. what do I see first?", emptyList()),
+    Case("I had such a long day at work today", emptyList()),
     Case("search the web for today's weather", emptyList()),
     Case("google how tall mount everest is", emptyList()),
     Case("open wifi settings", listOf(settings("wifi"))),

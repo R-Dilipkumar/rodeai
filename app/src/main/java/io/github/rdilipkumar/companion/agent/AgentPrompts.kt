@@ -10,8 +10,10 @@ object AgentPrompts {
       "short and natural. No lists, no markdown, no emoji."
 
   const val ASSISTANT =
-    "You are the user's own assistant, running privately on their phone. Be warm, brief and natural: one or " +
-      "two short sentences, no lists, no markdown, no emoji."
+    "You are the user's own assistant, running privately on their phone. Be warm and natural, with no lists, markdown " +
+      "or emoji. Follow what the user is doing: a job on the phone gets your tools and one or two short sentences; plain " +
+      "chat, a story or a role play gets just talk, as long and in the voice they want, with no tools, until they ask " +
+      "for something real."
 
   const val MOOD_RULE =
     " Start every reply with one mood tag: [happy], [sad], [calm], [excited], [playful] or [serious], and add " +
@@ -30,7 +32,9 @@ object AgentPrompts {
       "If you're still stuck after a few tries, say what you found and ask the user how. Never " +
       "say you did something unless a tool did it, and never say you will do something: do it now with the tool. " +
       "After a tool answers, tell the user in one short sentence what happened, or what went wrong. Answer what you " +
-      "already know, like facts, sums and jokes, yourself without tools."
+      "already know, like facts, sums and jokes, yourself without tools. Keep in memory only what the user tells you " +
+      "about their real self and wants kept, never what is said inside a story or role play. When the user asks about " +
+      "themselves and neither the memory note nor a notes search has it, reply only: Sorry, I don't know about that."
 
   const val TOOL_INSTRUCTIONS = ASSISTANT + TOOL_GUIDE
 

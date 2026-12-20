@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.agent
 
 import io.github.rdilipkumar.companion.agent.tools.Risk
+import io.github.rdilipkumar.companion.connectors.vault.MemoryParser
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 
 /** What to do with a reply that ended in words instead of a tool call. */
@@ -24,7 +25,10 @@ sealed interface AnswerCheck {
 
     fun of(said: String, steps: List<GemmaPrompt.ToolUse>, specs: List<ToolSpec>, mayAskAgain: Boolean, asked: String = ""): AnswerCheck {
       val notesHadNothing = steps.isNotEmpty() && steps.all { it.call.name == "notes" && it.result.startsWith("Found nothing") }
-      if (notesHadNothing && aboutThemselves.containsMatchIn(asked) && said.trim() != UNKNOWN) return SayUnknown
+      val aboutUser = aboutThemselves.containsMatchIn(asked) && MemoryParser.isQuestion(asked)
+      // Every look-up failed or there was none, and the reply says it doesn't have it, in whatever words.
+      val saidUnknown = steps.all { ToolRunner.failed(it.result) || it.result.startsWith("Found nothing") } && MemoryParser.looksUncertain(said)
+      if (aboutUser && (notesHadNothing || saidUnknown) && said.trim() != UNKNOWN) return SayUnknown
       val acted = steps.any { !ToolRunner.failed(it.result) && changes(it, specs) }
       val refused = steps.lastOrNull()?.takeIf { ToolRunner.isRefused(it.result) }
       if (refused != null) {
