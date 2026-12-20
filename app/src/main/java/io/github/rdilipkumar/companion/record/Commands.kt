@@ -31,7 +31,6 @@ object Commands {
     "android.intent.action.DIAL" to "-d tel:NUMBER",
     "android.intent.action.SENDTO" to "-d smsto:NUMBER --es sms_body \"TEXT\"",
     "android.intent.action.VIEW" to "-d \"LINK\"",
-    "android.intent.action.WEB_SEARCH" to "--es query \"WORDS\"",
     "android.media.action.MEDIA_PLAY_FROM_SEARCH" to "--es query \"WORDS\"",
   )
 

@@ -115,7 +115,7 @@ The few tools written in code that everything else is built from. Folded away by
 |---|---|
 | `find_app` | Finds installed apps by what they do or their name |
 | `look_inside` | Reads an app's manifest: the actions it accepts from other apps, its services, data it shares, its folders, and tools already saved for it |
-| `do` | Opens an app, a link, `tel:`, `smsto:`, `geo:` (maps), a settings page, a web search, or sends an app one of the actions it accepts, with text and extras |
+| `do` | Opens an app, a link, `tel:`, `smsto:`, `geo:` (maps) or a settings page, or sends an app one of the actions it accepts, with text and extras. It never searches the web. |
 | `read_data` | Contacts by name, calendar events, or any `content://` address |
 | `screen` | Reads the screen as a numbered list; taps, types and scrolls by number |
 | `phone_button` | Back, home, recent apps, notifications, quick settings, lock screen, screenshot |

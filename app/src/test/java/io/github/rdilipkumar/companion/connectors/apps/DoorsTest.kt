@@ -20,6 +20,11 @@ class DoorsTest {
     assertEquals("android.intent.action.SET_ALARM", Doors.actionName("set alarm"))
     assertEquals("com.example.ACTION_NOTE", Doors.actionName("com.example.ACTION_NOTE"))
     assertEquals(Doors.WEB_SEARCH, Doors.actionName("web_search"))
+    assertEquals(Doors.NO_WEB_SEARCH, Doors.webSearch(Doors.actionName("web_search"), null, appNamed = false))
+    assertEquals(Doors.NO_WEB_SEARCH, Doors.webSearch(Doors.SEARCH, null, appNamed = false))
+    assertEquals(Doors.NO_WEB_SEARCH, Doors.webSearch(Doors.VIEW, "https://duckduckgo.com/?q=weather", appNamed = false))
+    assertNull(Doors.webSearch(Doors.SEARCH, null, appNamed = true))
+    assertNull(Doors.webSearch(Doors.VIEW, "https://en.m.wikipedia.org/wiki/Chennai", appNamed = false))
     assertNull(Doors.actionName(" "))
     assertThrows(ToolInputException::class.java) { Doors.actionName("dial;rm") }
     assertEquals("dial", Doors.shortAction(Doors.DIAL))

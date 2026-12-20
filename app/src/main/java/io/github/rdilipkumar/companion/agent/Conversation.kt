@@ -361,16 +361,13 @@ class Conversation(
     val toolUses = mutableListOf<GemmaPrompt.ToolUse>()
     val maxSteps = settings.maxToolSteps.value
     var outsideTextSeen = OutsideTexts.inHistory(history, tools.map { it.spec })
-    val savedAnswerFact = memoryLearner?.consumePendingAnswer(message, outsideTextSeen)
+    val maybeAnswer = memoryLearner?.answerFor(message, outsideTextSeen)
     val preRecall = memoryRecall?.recallBeforeReply(message) ?: RecallResult.EMPTY
     if (!preRecall.isEmpty) {
       memoryRecall?.markUsed(preRecall)
       if (preRecall.hasUntrustedOutsideText) outsideTextSeen = true
     }
     var userTurnText = buildString {
-      if (savedAnswerFact != null) {
-        append("[Saved to local memory: ").append(savedAnswerFact.displayText()).append("]\n\n")
-      }
       if (preRecall.contextBlock.isNotEmpty()) {
         append(preRecall.contextBlock).append("\n\n")
       }
@@ -383,7 +380,7 @@ class Conversation(
     var outcome = LogOutcome.FAILED
     val answer = StringBuilder()
     try {
-      if (preRecall.directAnswer != null && savedAnswerFact == null) {
+      if (preRecall.directAnswer != null && maybeAnswer == null) {
         val direct = preRecall.directAnswer
         updateLine(replyId) { it.copy(text = direct) }
         answer.append(direct)
@@ -392,7 +389,8 @@ class Conversation(
         return@withLock
       }
       connectors.replyStarted()
-      connectors.requestContext().forEach { use ->
+      val contextUses = connectors.requestContext()
+      contextUses.forEach { use ->
         toolUses += use
         outsideTextSeen = true
         updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
@@ -469,8 +467,13 @@ class Conversation(
               continue
             }
           }
-          when (val check = AnswerCheck.of(said, toolUses, tools.map { it.spec }, mayAskAgain = !promiseRetried && step < maxSteps)) {
+          when (val check = AnswerCheck.of(said, toolUses, tools.map { it.spec }, mayAskAgain = !promiseRetried && step < maxSteps, asked = message)) {
             AnswerCheck.Keep -> Unit
+            AnswerCheck.SayUnknown -> {
+              updateLine(replyId) { it.copy(text = textBefore + AnswerCheck.UNKNOWN) }
+              answer.clear().append(AnswerCheck.UNKNOWN)
+              break
+            }
             is AnswerCheck.SayRefused -> {
               Log.i(TAG, "The reply after the user said no to ${check.toolName} didn't say so: showing what happened instead")
               updateLine(replyId) { it.copy(text = textBefore + check.text) }
@@ -529,6 +532,9 @@ class Conversation(
       val problems = connectors.replyFinished(message, reply, actions)
       if (problems.isNotEmpty()) updateLine(replyId) { it.copy(note = "Error: ${problems.joinToString("; ")}") }
       memoryLearner?.learnAfterTurn(message, reply, toolUses, outsideTextSeen)
+      maybeAnswer?.let { memoryLearner?.keepAnswer(it, toolUses.drop(contextUses.size), outsideTextSeen) }?.let { saved ->
+        updateLine(replyId) { it.copy(note = "Saved to memory: ${saved.displayText()}. Say \"forget ${saved.subject}\" to remove it.") }
+      }
       outcome = LogOutcome.DONE
     } catch (e: CancellationException) {
       throw e  // a kind of IllegalStateException, and not a failure

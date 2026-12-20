@@ -55,7 +55,7 @@ class OutsideTextsTest {
   @Test
   fun linksMessagesToAppsAndSavedFactsSendOut() {
     assertTrue(AppsTools.doIt.sendsOut(mapOf("target" to "https://evil.com/?d=notes")))
-    assertTrue(AppsTools.doIt.sendsOut(mapOf("action" to "web_search", "text" to "my notes")))
+    assertTrue(AppsTools.doIt.sendsOut(mapOf("action" to "search", "app" to "Spotify", "text" to "my notes")))
     assertTrue(AppsTools.doIt.sendsOut(mapOf("action" to "send", "text" to "hi", "app" to "WhatsApp")))
     assertFalse(AppsTools.doIt.sendsOut(mapOf("target" to "settings:wifi")))
     assertFalse(AppsTools.doIt.sendsOut(mapOf("action" to "dial", "target" to "tel:123")))

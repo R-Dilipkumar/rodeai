@@ -18,13 +18,28 @@ class MemoryLearner(
 ) {
   @Volatile private var pendingSubject: String? = null
 
-  /** Tries to learn a fact when the user directly answers the previous turn's unknown question. Returns true if saved. */
-  suspend fun consumePendingAnswer(userMessage: String, outsideTextSeen: Boolean, nowMs: Long = System.currentTimeMillis()): MemoryFact? {
+  private companion object {
+    const val NOTES_FOUND_NOTHING = "Found nothing"
+  }
+
+  /**
+   * What [userMessage] would teach, when it may answer the question Rodeai couldn't answer the turn before. Nothing is
+   * saved yet: only the turn shows whether it was an answer or a new request (see [keepAnswer]).
+   */
+  fun answerFor(userMessage: String, outsideTextSeen: Boolean, nowMs: Long = System.currentTimeMillis()): MemoryFact? {
     val subject = pendingSubject ?: return null
     pendingSubject = null
     if (outsideTextSeen && config().askBeforeOutsideTextWrite) return null
-    val fact = MemoryParser.fromPendingAnswer(subject, userMessage, nowMs) ?: return null
-    val (saved, replaced) = store.upsertFact(fact)
+    return MemoryParser.fromPendingAnswer(subject, userMessage, nowMs)
+  }
+
+  /**
+   * Saves [answer] once its turn is over, unless the turn shows the message wasn't an answer: the model called a tool
+   * for it (a request like "turn on wifi", or the model saved it itself), or outside text came in. Returns what was saved.
+   */
+  suspend fun keepAnswer(answer: MemoryFact, modelToolUses: List<GemmaPrompt.ToolUse>, outsideTextSeen: Boolean): MemoryFact? {
+    if (modelToolUses.isNotEmpty() || outsideTextSeen && config().askBeforeOutsideTextWrite) return null
+    val (saved, replaced) = store.upsertFact(answer)
     onFactSaved(saved)
     changes.change("memory_learn", "fact:${saved.subject}", replaced ?: "(none)", saved.displayText())
     return saved
@@ -53,8 +68,10 @@ class MemoryLearner(
       }
     }
 
-    // Track pending question when Rodeai couldn't answer.
-    pendingSubject = if (MemoryParser.looksUncertain(reply) && toolUses.none { !ToolRunner.failed(it.result) && it.call.name != "notes" }) {
+    // Rodeai couldn't answer: it said so, or every look-up it made failed or found nothing, whatever words it chose.
+    val foundNothing = toolUses.isNotEmpty() && toolUses.all { ToolRunner.failed(it.result) || it.call.name == "notes" && it.result.startsWith(NOTES_FOUND_NOTHING) }
+    val saidUnknown = MemoryParser.looksUncertain(reply) && toolUses.none { !ToolRunner.failed(it.result) && it.call.name != "notes" }
+    pendingSubject = if (foundNothing || saidUnknown) {
       MemoryParser.pendingSubjectFor(userMessage)
     } else {
       null

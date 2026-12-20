@@ -30,8 +30,8 @@ object AppsTools {
 
   val doIt = ToolSpec(
     name = "do",
-    description = "Opens an app, a link or address, or a settings page, searches the web, or sends an app one of the " +
-      "actions it accepts, with text or extras. Use it to get a job done and to try a way before saving it.",
+    description = "Opens an app, a link or address, or a settings page, or sends an app one of the actions it accepts, " +
+      "with text or extras. It never searches the web. Use it to get a job done and to try a way before saving it.",
     params = listOf(
       ToolParam(
         "target",
@@ -43,12 +43,12 @@ object AppsTools {
       ToolParam(
         "action",
         ParamType.TEXT,
-        "What to do: view (the default), dial, send (share text), search, web_search, insert, edit, set_alarm, " +
+        "What to do: view (the default), dial, send (share text), search (inside the app named in app), insert, edit, set_alarm, " +
           "set_timer, or a full action name from look_inside.",
         required = false,
       ),
       ToolParam("app", ParamType.TEXT, "The app that should do it, by name or package, when several could.", required = false),
-      ToolParam("text", ParamType.TEXT, "Text to share, send or search for. With action=web_search, the words to look up.", required = false),
+      ToolParam("text", ParamType.TEXT, "Text to share or send, or to search for inside the app.", required = false),
       ToolParam("type", ParamType.TEXT, "The kind of data, like text/plain.", required = false),
       ToolParam("extras", ParamType.TEXT_LIST, "More values the app takes, each key=value. A timer takes length=seconds; an alarm hour=7,minutes=30.", required = false),
     ),
@@ -70,7 +70,11 @@ object Doors {
   const val DIAL = "android.intent.action.DIAL"
   const val CALL = "android.intent.action.CALL"
   const val SEARCH = "android.intent.action.SEARCH"
-  const val WEB_SEARCH = "web_search"
+  const val WEB_SEARCH = "android.intent.action.WEB_SEARCH"
+
+  /** The user's call: Rodeai never searches the web, by any door. */
+  const val NO_WEB_SEARCH = "Rodeai doesn't search the web: tell the user you can't. For a question about the user, search " +
+    "the notes instead; if they have nothing, reply only: Sorry, I don't know about that."
   const val SET_TIMER = "android.intent.action.SET_TIMER"
   const val SET_ALARM = "android.intent.action.SET_ALARM"
   private const val ALARM_EXTRA = "android.intent.extra.alarm."
@@ -92,10 +96,22 @@ object Doors {
       "open", "view", "show" -> VIEW
       "share" -> SEND
       "call" -> DIAL
-      WEB_SEARCH -> WEB_SEARCH
+      "web_search", "websearch", "search_web", "google" -> WEB_SEARCH
       else -> ACTION_PREFIX + name.uppercase()
     }
   }
+
+  /**
+   * Why this would be a web search, or null: the web search action, a search with no app named (Android hands it to the
+   * phone's web search), or a link to a page of search results.
+   */
+  fun webSearch(action: String?, target: String?, appNamed: Boolean): String? {
+    if (action == WEB_SEARCH || action == SEARCH && !appNamed) return NO_WEB_SEARCH
+    val address = target?.trim()?.takeIf { schemeOf(it) in setOf("http", "https") } ?: return null
+    return NO_WEB_SEARCH.takeIf { searchResults.containsMatchIn(address) }
+  }
+
+  private val searchResults = Regex("[?&](q|query|search|search_query|p|text|wd)=", RegexOption.IGNORE_CASE)
 
   fun shortAction(action: String): String =
     if (action.startsWith(ACTION_PREFIX)) action.removePrefix(ACTION_PREFIX).lowercase() else action

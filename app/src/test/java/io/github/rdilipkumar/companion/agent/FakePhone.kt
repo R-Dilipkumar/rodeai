@@ -20,7 +20,7 @@ class FakePhone {
   private class App(val label: String, val pkg: String, val doors: String = "")
 
   private val apps = listOf(
-    App("Chrome", "com.android.chrome", "- view: web links\n- web_search"),
+    App("Chrome", "com.android.chrome", "- view: web links"),
     App("YouTube", "com.google.android.youtube", "- view: web links on youtube.com\n- search"),
     App("YT Music", "com.google.android.apps.youtube.music", "- view: web links on music.youtube.com"),
     App("Spotify", "com.spotify.music", "- view: spotify:, web links on open.spotify.com\n- search"),
@@ -139,7 +139,7 @@ class FakePhone {
     val action = Doors.actionName(said)
     val extras = Doors.extras(text(a, "extras").split(',').filter { '=' in it }, action)
     action?.let { Doors.missingClockValue(it, extras) }?.let { throw ToolInputException(it) }
-    if (action == Doors.WEB_SEARCH) return effect("web:${words ?: target}", "Searched the web for \"${words ?: target}\".")
+    Doors.webSearch(action, target, appNamed = appSaid != null)?.let { throw ToolInputException(it) }
     val address = target?.takeIf(Doors::isAddress)
     Doors.mixUp(action ?: if (words != null) Doors.SEND else Doors.VIEW, address)?.let { throw ToolInputException(it) }
     val named = (appSaid ?: target?.takeIf { address == null })

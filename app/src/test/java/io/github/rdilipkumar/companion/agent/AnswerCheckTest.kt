@@ -37,4 +37,12 @@ class AnswerCheckTest {
     assertTrue(check("I'll try it again.", step("Error: The user said no or didn't answer, so \"svc wifi disable\" didn't run.")) is AnswerCheck.SayRefused)
     assertEquals(AnswerCheck.Keep, check("I've paused one, but not the other.", worked, refused))
   }
+
+  @Test
+  fun aQuestionAboutTheUserThatTheNotesCantAnswerGetsTheirOwnWords() {
+    val nothing = GemmaPrompt.ToolUse(ToolCall("notes", mapOf("action" to "search", "text" to "gym locker")), "Found nothing about \"gym locker\" in the notes.")
+    assertEquals(AnswerCheck.SayUnknown, AnswerCheck.of("Your notes don't mention a gym locker.", listOf(nothing), emptyList(), mayAskAgain = true, asked = "what is my gym locker code?"))
+    assertEquals(AnswerCheck.Keep, AnswerCheck.of(AnswerCheck.UNKNOWN, listOf(nothing), emptyList(), mayAskAgain = true, asked = "what is my gym locker code?"))
+    assertEquals(AnswerCheck.Keep, AnswerCheck.of("Tokyo.", listOf(nothing), emptyList(), mayAskAgain = false, asked = "what is the capital of Japan?"))
+  }
 }

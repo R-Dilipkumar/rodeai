@@ -1,5 +1,7 @@
 package io.github.rdilipkumar.companion.connectors.vault
 
+import io.github.rdilipkumar.companion.agent.AnswerCheck
+
 import io.github.rdilipkumar.companion.agent.ChangeRecorder
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
@@ -58,18 +60,11 @@ class VaultConnector(
     val vault = openVault() ?: return@withContext null
     try {
       val note = readMemory(vault)
-      val store = memoryStore
-      if (store != null) {
-        val cfg = memoryConfig()
+      memoryStore?.let { store ->
         store.syncFromMarkdown(note)
-        store.pruneIfDue(cfg)
-        if (cfg.preserveKvPrefix) {
-          val pinned = store.listFacts(pinnedOnly = true, limit = 20)
-          if (pinned.isEmpty()) return@withContext null
-          val pinnedText = pinned.joinToString("\n") { "- ${it.displayText()}" }.take(cfg.pinnedPromptMaxChars)
-          return@withContext "What you remember about the user (pinned):\n$pinnedText"
-        }
+        store.pruneIfDue(memoryConfig())
       }
+      // The whole note, not only what a message's words find: a standing rule ("call me boss") must hold in every chat.
       MemoryNote.forPrompt(note, MAX_FACTS_CHARS)
     } catch (e: IOException) {
       throw IOException("The memory note couldn't be read: ${e.message}", e)
@@ -113,11 +108,8 @@ class VaultConnector(
     val (after, replaced) = MemoryNote.withFact(before, section, fact, today)
     if (after == before) return@withVault "That was already saved."
     save(vault, "memory", MemoryNote.PATH, before, after)
-    val parsed = MemoryParser.parseFact(fact, section, MemoryFact.SOURCE_USER, clock.millis())
-    val stored = parsed?.let { memoryStore?.upsertFact(it)?.first }
-    if (memoryStore == null || !memoryConfig().preserveKvPrefix || stored?.pinned == true) {
-      memoryChanged()
-    }
+    MemoryParser.parseFact(fact, section, MemoryFact.SOURCE_USER, clock.millis())?.let { memoryStore?.upsertFact(it) }
+    memoryChanged()
     val clean = fact.replace(Regex("\\s+"), " ").trim().trimEnd('.')
     if (replaced != null) "Saved: $clean (it replaced: $replaced)" else "Saved: $clean"
   }
@@ -129,7 +121,7 @@ class VaultConnector(
     val storeRemoved = memoryStore?.forgetFact(about).orEmpty()
     if (removed.isEmpty() && storeRemoved.isEmpty()) return@withVault "Nothing in the memory note is about $about."
     if (removed.isNotEmpty()) save(vault, "memory", MemoryNote.PATH, before, after)
-    if (memoryStore == null || !memoryConfig().preserveKvPrefix) memoryChanged()
+    memoryChanged()
     val allRemoved = (removed + storeRemoved).distinct()
     "Forgot: ${allRemoved.joinToString("; ")}"
   }
@@ -142,12 +134,13 @@ class VaultConnector(
     } catch (e: IOException) {
       throw ToolFailure("The notes could not be searched: ${e.message}", e)
     }
-    if (hits.isEmpty()) return "Found nothing about \"$query\" in the notes."
+    if (hits.isEmpty()) return "Found nothing about \"$query\" in the notes. If the user asked about themselves, reply only: ${AnswerCheck.UNKNOWN}"
     val text = hits.joinToString("\n") { hit ->
       val place = if (hit.heading.isEmpty()) hit.path else "${hit.path} (${hit.heading})"
       "- $place: ${hit.snippet.replace(Regex("\\s+"), " ").trim()}"
     }
-    return "Found in the notes:\n" + text.take(MAX_RESULT_CHARS)
+    // Earlier chats are in the notes too, so a hit may only be the same question asked before.
+    return "Found in the notes:\n" + text.take(MAX_RESULT_CHARS) + "\nIf none of this answers a question about the user, reply only: ${AnswerCheck.UNKNOWN}"
   }
 
   /** Writes [after] if the file still holds [before], and logs the lines it removed and added. */

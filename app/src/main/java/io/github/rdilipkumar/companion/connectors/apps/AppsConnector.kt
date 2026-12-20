@@ -12,7 +12,6 @@ import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import io.github.rdilipkumar.companion.connectors.data.AndroidData
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
-import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -133,11 +132,12 @@ class AppsConnector(
     val action = Doors.actionName(said)
     val extras = Doors.extras(arguments.textListOrEmpty("extras"), action)
     action?.let { Doors.missingClockValue(it, extras) }?.let { throw ToolInputException(it) }
-    if (action == Doors.WEB_SEARCH) return webSearch(text ?: target ?: throw ToolInputException("Say what to search for in text."))
+    Doors.webSearch(action, target, appNamed = arguments.textOrNull("app") != null)?.let { throw ToolInputException(it) }
     val isClockIntent = action == Doors.SET_TIMER || action == Doors.SET_ALARM
     val targetApp = target?.takeIf { !Doors.isAddress(it) && !(isClockIntent && it.lowercase() in clockPlaceholders) }?.let { findApp(it, allApps()) }
     val app = arguments.textOrNull("app")?.takeIf { !(isClockIntent && it.lowercase() in clockPlaceholders) }?.let { findApp(it, allApps()) } ?: targetApp
     if (app?.packageName == context.packageName) throw ToolInputException("do can't point back into this app.")
+    if (action == Doors.SEARCH && app != null && opensWebPages(app.packageName)) throw ToolInputException(Doors.NO_WEB_SEARCH)
     val plainOpen = (action == null || action == Doors.VIEW) && text == null && extras.isEmpty() && type == null
     if (plainOpen && targetApp != null) return openApp(targetApp)
     if (plainOpen && app != null && target == null) return openApp(app)
@@ -237,11 +237,9 @@ class AppsConnector(
     return "Opened ${app.label}."
   }
 
-  private suspend fun webSearch(query: String): String {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SEARCH_URL + URLEncoder.encode(query, "UTF-8")))
-    opener.start(intent, "No browser on this phone can open web pages.", expectScreen = true)
-    return "Searched the web for \"$query\"."
-  }
+  /** A browser: a search sent to it is a web search. */
+  private fun opensWebPages(packageName: String): Boolean =
+    context.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).setPackage(packageName), 0).isNotEmpty()
 
   private fun refuseToClose(app: InstalledApp): Nothing {
     if (app.packageName == context.packageName) throw ToolInputException("do can't close this app.")
@@ -280,7 +278,6 @@ class AppsConnector(
   }
 
   private companion object {
-    const val SEARCH_URL = "https://www.google.com/search?q="
     val clockPlaceholders = setOf("timer", "timers", "alarm", "alarms", "clock app", "timer app", "alarm app", "system", "default", "android")
   }
 }

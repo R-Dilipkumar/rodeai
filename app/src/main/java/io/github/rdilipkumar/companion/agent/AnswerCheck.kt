@@ -13,8 +13,18 @@ sealed interface AnswerCheck {
   /** The user said no and the reply hid that: say [text] instead. */
   data class SayRefused(val toolName: String, val text: String) : AnswerCheck
 
+  /** The user asked about themselves and the notes had nothing: the reply is [UNKNOWN], however the model put it. */
+  data object SayUnknown : AnswerCheck
+
   companion object {
-    fun of(said: String, steps: List<GemmaPrompt.ToolUse>, specs: List<ToolSpec>, mayAskAgain: Boolean): AnswerCheck {
+    /** The user's words for it. */
+    const val UNKNOWN = "Sorry, I don't know about that."
+
+    private val aboutThemselves = Regex("\\b(my|me|mine|i|i'm|i've|i'd)\\b", RegexOption.IGNORE_CASE)
+
+    fun of(said: String, steps: List<GemmaPrompt.ToolUse>, specs: List<ToolSpec>, mayAskAgain: Boolean, asked: String = ""): AnswerCheck {
+      val notesHadNothing = steps.isNotEmpty() && steps.all { it.call.name == "notes" && it.result.startsWith("Found nothing") }
+      if (notesHadNothing && aboutThemselves.containsMatchIn(asked) && said.trim() != UNKNOWN) return SayUnknown
       val acted = steps.any { !ToolRunner.failed(it.result) && changes(it, specs) }
       val refused = steps.lastOrNull()?.takeIf { ToolRunner.isRefused(it.result) }
       if (refused != null) {

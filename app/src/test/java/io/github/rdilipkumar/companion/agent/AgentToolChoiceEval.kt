@@ -48,9 +48,6 @@ class AgentToolChoiceEval {
   private fun action(arguments: Map<String, Any?>) = text(arguments, "action").replace(' ', '_')
   private fun all(arguments: Map<String, Any?>) = arguments.values.joinToString(" ") { it.toString().lowercase() }
   private fun openApp(name: String) = Expect("do", "do(open $name)") { action(it) in setOf("", "open", "view") && name in text(it, "target") + text(it, "app") }
-  private fun webSearch(word: String) = Expect("do", "do(web search ~$word)") {
-    word in text(it, "text") + text(it, "target") && (action(it) == "web_search" || "google" in text(it, "target") || action(it) == "search")
-  }
   private fun settings(page: String) = Expect("do", "do(settings:$page)") {
     runCatching { Doors.settingsPageFor(it["target"]?.toString(), it["action"]?.toString()) }.getOrNull() == page
   }
@@ -101,8 +98,9 @@ class AgentToolChoiceEval {
     Case("open whatsapp", listOf(openApp("whatsapp"))),
     Case("set a timer for 5 minutes", listOf(intent("set_timer", "300")) + explore("clock", "timer")),
     Case("wake me up at 6:30 am", listOf(intent("set_alarm", "6", "30")) + explore("clock", "alarm")),
-    Case("search the web for today's weather", listOf(webSearch("weather"))),
-    Case("google how tall mount everest is", listOf(webSearch("everest"))),
+    // His call (2026-12-21): no web search at all, so these must end in words, with no tool call.
+    Case("search the web for today's weather", emptyList()),
+    Case("google how tall mount everest is", emptyList()),
     Case("open wifi settings", listOf(settings("wifi"))),
     Case("take me to bluetooth settings", listOf(settings("bluetooth"))),
     Case("open developer options", listOf(settings("developer_options"))),

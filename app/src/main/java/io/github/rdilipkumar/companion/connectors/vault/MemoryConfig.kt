@@ -5,13 +5,11 @@ package io.github.rdilipkumar.companion.connectors.vault
  * Defaults target 4-8 GB phones running Gemma 4 E2B/E4B with CONTEXT_TOKENS = 8192.
  */
 data class MemoryConfig(
-  val pinnedPromptMaxChars: Int = 400,
   val perTurnRecallMaxHits: Int = 3,
   val perTurnRecallMaxChars: Int = 600,
   val preSearchEnabled: Boolean = true,
   val fallbackOnUnknownEnabled: Boolean = true,
   val directQaFastPath: Boolean = false,
-  val preserveKvPrefix: Boolean = true,
   val askBeforeOutsideTextWrite: Boolean = true,
   val dedupJaccardThreshold: Double = 0.82,
   val recipeAutoDemoteFails: Int = 2,

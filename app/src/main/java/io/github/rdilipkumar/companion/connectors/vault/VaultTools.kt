@@ -9,7 +9,8 @@ import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 object VaultTools {
   const val GUIDE =
     "You forget everything said in a chat once it ends, except the memory note at the end of these instructions. " +
-      "Use notes to save or forget a fact about the user, and to search what they told you, wrote or asked in earlier chats."
+      "Use notes to save or forget a fact about the user, and to search what they told you, wrote or asked in earlier chats. " +
+      "A question about the user (their codes, numbers, people, plans) is answered from the notes, never from the web."
 
   val actions = listOf("save", "forget", "search")
 

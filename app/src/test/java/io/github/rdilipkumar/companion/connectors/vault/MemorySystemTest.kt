@@ -157,9 +157,11 @@ class MemorySystemTest {
       onFactSaved = { mirrored += it },
     )
 
-    // Unknown answer sets pendingQuestion; next user answer saves it.
+    // Unknown answer sets pendingQuestion; the next message is kept once its turn shows it was an answer.
     learner.learnAfterTurn("what is my bike plate?", "I don't know your bike plate.", emptyList(), outsideTextSeen = false)
-    val saved = learner.consumePendingAnswer("TN 01 AB 1234", outsideTextSeen = false)
+    val answer = learner.answerFor("TN 01 AB 1234", outsideTextSeen = false)
+    assertNotNull(answer)
+    val saved = learner.keepAnswer(answer!!, modelToolUses = emptyList(), outsideTextSeen = false)
     assertNotNull(saved)
     assertEquals("bike plate", saved!!.subject)
     assertEquals("TN 01 AB 1234", saved.value)
@@ -167,7 +169,23 @@ class MemorySystemTest {
 
     // Anti-poisoning: outsideTextSeen blocks implicit learning.
     learner.learnAfterTurn("what is my pin?", "I don't know your pin.", emptyList(), outsideTextSeen = false)
-    assertNull(learner.consumePendingAnswer("1234", outsideTextSeen = true))
+    assertNull(learner.answerFor("1234", outsideTextSeen = true))
+
+    // A new request after "I don't know" is not an answer: its turn ran a tool, so nothing is saved.
+    learner.learnAfterTurn("what is my bike plate?", "I don't know your bike plate.", emptyList(), outsideTextSeen = false)
+    val request = learner.answerFor("turn on wifi", outsideTextSeen = false)!!
+    val wifi = listOf(GemmaPrompt.ToolUse(ToolCall("shell", mapOf("command" to "svc wifi enable")), "Done."))
+    assertNull(learner.keepAnswer(request, wifi, outsideTextSeen = false))
+    assertEquals(1, mirrored.size)
+
+    // A look-up that found nothing leaves the question open, however the model words its reply.
+    val emptyNotes = listOf(GemmaPrompt.ToolUse(ToolCall("notes", mapOf("action" to "search")), "Found nothing about \"gym locker code\" in the notes."))
+    learner.learnAfterTurn("what is my gym locker code?", "I have no information on that.", emptyNotes, outsideTextSeen = false)
+    assertEquals("4471", learner.answerFor("4471", outsideTextSeen = false)?.value)
+
+    // Only a question can leave something to answer: a failed request can't.
+    learner.learnAfterTurn("close spotify", "I couldn't find Spotify.", emptyList(), outsideTextSeen = false)
+    assertNull(learner.answerFor("ok open clock", outsideTextSeen = false))
 
     // Device fact + recipe learned from find_app + shell force-stop.
     learner.learnAfterTurn(
@@ -196,7 +214,7 @@ class MemorySystemTest {
   }
 
   @Test
-  fun nonPinnedSavePreservesKvPrefixWhenMemoryStoreIsAttached() = runBlocking {
+  fun theMemoryNoteIsInEveryChatAndASaveRefreshesIt() = runBlocking {
     val store = InMemoryMemoryStore()
     val vault = DirectoryVaultFiles(folder.root)
     val clock = Clock.fixed(Instant.parse("2026-12-20T00:00:00Z"), ZoneId.of("Asia/Kolkata"))
@@ -207,12 +225,11 @@ class MemorySystemTest {
       clock = clock,
       memoryChanged = { prefixInvalidations++ },
       memoryStore = store,
-      memoryConfig = { MemoryConfig(preserveKvPrefix = true) },
     )
     val tool = connector.tools.single { it.spec.name == "notes" }
     tool.run(ToolArguments(mapOf("action" to "save", "text" to "Bike colour is red", "section" to "Other")))
-    assertEquals(0, prefixInvalidations)
+    assertEquals(1, prefixInvalidations)
     assertEquals(1, store.facts.size)
-    assertNull(connector.memoryNote()) // non-pinned facts stay out of cached system prefix
+    assertTrue(connector.memoryNote()!!.contains("Bike colour is red"))
   }
 }

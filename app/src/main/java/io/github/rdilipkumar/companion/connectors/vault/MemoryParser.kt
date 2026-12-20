@@ -78,8 +78,11 @@ object MemoryParser {
 
   fun isTeachingCue(message: String): Boolean = teachingPrefix.containsMatchIn(message.trim())
 
-  /** Pulls a short question subject to remember for 1 turn when Rodeai couldn't answer [userMessage]. */
+  fun isQuestion(message: String): Boolean = message.trim().let { it.endsWith('?') || questionLead.containsMatchIn(it) }
+
+  /** What the user asked about, kept for 1 turn when Rodeai couldn't answer; null when [userMessage] wasn't a question. */
   fun pendingSubjectFor(userMessage: String): String? {
+    if (!isQuestion(userMessage)) return null
     val key = MemorySearchQuery.extractQuestionSubject(userMessage)
     return key.takeIf { it.length in 2..60 }
   }

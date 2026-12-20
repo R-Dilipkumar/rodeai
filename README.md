@@ -98,7 +98,7 @@ A few rules keep it honest:
 
 **With nothing extra, it can:**
 
-- Open apps, links, web searches and maps
+- Open apps, links and maps (it never searches the web)
 - Jump straight to a settings page, like Wi-Fi, Bluetooth or Developer options
 - Set a timer in your Clock app
 - Dial a number or open a text with the words filled in
@@ -373,7 +373,7 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 
 ### Privacy
 
-- Runs offline, privacy-first: zero data egress. The only network use is downloading a model or voice part from Hugging Face or GitHub, when you tap Download. A web search you ask for opens in your browser.
+- Runs offline, privacy-first: zero data egress. The only network use is downloading a model or voice part from Hugging Face or GitHub, when you tap Download. It never searches the web; a question about you is answered from your own notes, or with "Sorry, I don't know about that."
 - No accounts, no analytics, no ads.
 - The memory note and saved chats are plain Markdown files in the app's own folder on the phone. Turn off *Save chats* in Settings to keep chats only in memory.
 
