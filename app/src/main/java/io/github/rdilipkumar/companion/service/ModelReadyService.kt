@@ -33,7 +33,15 @@ class ModelReadyService : Service() {
       stopSelf()
       return START_NOT_STICKY
     }
-    startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    try {
+      startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    } catch (e: ForegroundServiceStartNotAllowedException) {
+      Log.w(TAG, "Android restarted the keep-ready service but doesn't let it run from the background", e)
+      stopSelf()
+      return START_NOT_STICKY
+    }
+    // After Android restarted the app nothing has loaded the model yet, and the notification says it's loaded.
+    (application as CompanionApp).conversation.wake()
     return START_STICKY
   }
 

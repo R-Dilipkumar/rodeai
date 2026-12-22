@@ -28,6 +28,8 @@ sealed interface AnswerCheck {
       val aboutUser = aboutThemselves.containsMatchIn(asked) && MemoryParser.isQuestion(asked)
       // Every look-up failed or there was none, and the reply says it doesn't have it, in whatever words.
       val saidUnknown = steps.all { ToolRunner.failed(it.result) || it.result.startsWith("Found nothing") } && MemoryParser.looksUncertain(said)
+      // "I can't check your battery": one of its tools can, so that comes before giving up.
+      if (mayAskAgain && steps.isEmpty() && Promises.isRefusalToAct(said)) return AskAgain
       if (aboutUser && (notesHadNothing || saidUnknown) && said.trim() != UNKNOWN) return SayUnknown
       val acted = steps.any { !ToolRunner.failed(it.result) && changes(it, specs) }
       val refused = steps.lastOrNull()?.takeIf { ToolRunner.isRefused(it.result) }

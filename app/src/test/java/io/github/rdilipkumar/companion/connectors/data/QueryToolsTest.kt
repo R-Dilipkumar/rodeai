@@ -28,6 +28,30 @@ class QueryToolsTest {
   }
 
   @Test
+  fun theContactNamedExactlyWinsAndNamesakesAreNeverMixedUp() {
+    val mom = listOf("Mom", "+91 98765 43210", "1")
+    val office = listOf("Mom Office", "044 1234567", "2")
+    assertEquals("+91 98765 43210", QueryTools.contactNumber("mom", listOf(mom, office)))
+    assertEquals("+91 98765 43210", QueryTools.contactNumber("mom", listOf(mom, listOf("Mom", "044 7654321", "1"), listOf("Mom", "9876543210", "7"))))
+    val namesakes = assertThrows(ToolFailure::class.java) { QueryTools.contactNumber("kumar", listOf(listOf("Kumar", "9000000001", "3"), listOf("Kumar", "9000000002", "4"))) }
+    assertTrue(namesakes.message!!, "9000000001" in namesakes.message!! && "9000000002" in namesakes.message!!)
+    assertThrows(ToolFailure::class.java) { QueryTools.contactNumber("mo", listOf(mom, office)) }
+  }
+
+  @Test
+  fun allDayEventsKeepTheirDayInEveryTimeZone() {
+    val usual = java.util.TimeZone.getDefault()
+    try {
+      listOf("America/New_York", "Asia/Kolkata").forEach { zone ->
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+        assertEquals("Fri 25 Dec (all day)", QueryTools.eventTime(1_798_156_800_000, allDay = true, java.util.Locale.ENGLISH))
+      }
+    } finally {
+      java.util.TimeZone.setDefault(usual)
+    }
+  }
+
+  @Test
   fun contactsAreListedOncePerPersonAndNumber() {
     assertEquals(
       "Mom: +91 98765 43210\nDad: 044 1234",

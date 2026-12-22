@@ -121,7 +121,7 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, onO
         ) { Text("↓", fontSize = 18.sp) }
       }
     }
-    approval?.let { request ->
+    approval?.takeIf { it.options.isEmpty() }?.let { request ->
       Column(
         Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(harness.surface)
           .border(1.dp, harness.line, RoundedCornerShape(24.dp)).padding(16.dp),
@@ -183,8 +183,8 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, onO
           if (writing) {
             viewModel.stop()
           } else {
-            viewModel.send(draft)
-            draft = ""
+            // Kept when it can't go yet, like while an earlier message is still waiting.
+            if (viewModel.send(draft)) draft = ""
           }
         },
         enabled = writing || canSend,
@@ -336,7 +336,11 @@ private fun ChatBubble(line: ChatLine) {
     horizontalAlignment = if (line.fromUser) Alignment.End else Alignment.Start,
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    val shown = if (line.fromUser) line.text else MoodTags.strip(line.text).trimStart()
+    val shown = when {
+      line.fromUser -> line.text
+      line.endedMs == 0L -> MoodTags.stripWhileWriting(line.text).trimStart()
+      else -> MoodTags.strip(line.text).trimStart()
+    }
     if (!line.fromUser && (line.toolUses.isNotEmpty() || line.thought.isNotBlank())) WorkSteps(line)
     if (shown.isNotEmpty()) {
       Text(

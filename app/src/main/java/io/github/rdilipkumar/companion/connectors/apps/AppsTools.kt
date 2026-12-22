@@ -86,10 +86,13 @@ object Doors {
   private val blockedSchemes = setOf("file", "javascript", "data", "jar", "intent", "android-app")
   private val shortName = Regex("[a-z_ ]+")
 
-  /** The full action name for what the model said, null for none; `call` becomes `dial`, which needs no permission. */
+  /** Actions that place a call at once: only the call tool does that, with its time to cancel and no emergency numbers. */
+  fun placesCall(action: String?): Boolean = action?.trim()?.uppercase()?.startsWith(CALL.uppercase()) == true
+
+  /** The full action name for what the model said, null for none; `call` becomes `dial`, however it's written. */
   fun actionName(said: String?): String? {
     val word = said?.trim()?.ifEmpty { null } ?: return null
-    if ('.' in word) return word
+    if ('.' in word) return if (placesCall(word)) DIAL else word
     val lower = word.lowercase()
     if (!shortName.matches(lower)) throw ToolInputException("action must be a word like view or dial, or a full action name, got \"$said\"")
     return when (val name = lower.replace(' ', '_')) {
@@ -108,10 +111,13 @@ object Doors {
   fun webSearch(action: String?, target: String?, appNamed: Boolean): String? {
     if (action == WEB_SEARCH || action == SEARCH && !appNamed) return NO_WEB_SEARCH
     val address = target?.trim()?.takeIf { schemeOf(it) in setOf("http", "https") } ?: return null
-    return NO_WEB_SEARCH.takeIf { searchResults.containsMatchIn(address) }
+    return NO_WEB_SEARCH.takeIf { !mapPage.containsMatchIn(address) && (searchResults.containsMatchIn(address) || ownWordForQuery.containsMatchIn(address)) }
   }
 
-  private val searchResults = Regex("[?&](q|query|search|search_query|p|text|wd)=", RegexOption.IGNORE_CASE)
+  private val searchResults = Regex("[?&](q|query|search|search_query|wd)=", RegexOption.IGNORE_CASE)
+  /** Yahoo and Yandex; elsewhere p= is often a page and text= a message, as in wa.me links. */
+  private val ownWordForQuery = Regex("^https?://([\\w-]+\\.)*(yahoo|yandex)\\.[^?]*\\?([^#]*&)?(p|text)=", RegexOption.IGNORE_CASE)
+  private val mapPage = Regex("^https?://((www|maps)\\.)?google\\.[a-z.]+/maps", RegexOption.IGNORE_CASE)
 
   fun shortAction(action: String): String =
     if (action.startsWith(ACTION_PREFIX)) action.removePrefix(ACTION_PREFIX).lowercase() else action

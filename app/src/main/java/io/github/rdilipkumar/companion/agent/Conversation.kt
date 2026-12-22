@@ -82,6 +82,8 @@ data class ChatLine(
   val startedMs: Long = 0,
   /** When the reply ended; 0 while it's still being written. */
   val endedMs: Long = 0,
+  /** Said while the phone was locked: all that a locked phone's chat may go on from. */
+  val whileLocked: Boolean = false,
 )
 
 sealed interface BrainState {
@@ -104,6 +106,8 @@ class Conversation(
   private val memoryRecall: MemoryRecall? = null,
   private val memoryLearner: MemoryLearner? = null,
   private val vaultForFallback: () -> VaultFiles? = { null },
+  /** Whether the user has the memory switched on. */
+  private val remembers: () -> Boolean = { true },
 ) {
   val store = ModelStore(app)
   private val engine = LlamaEngine(app.applicationInfo.nativeLibraryDir)
@@ -140,6 +144,8 @@ class Conversation(
   private var preparedPrefix: String? = null
   private var promptAdditions = ""
   private var memoryNotes = ""
+  /** The chat before this line was dropped to fit the model's memory. It stays dropped: cutting anew each time would re-read the rest each time. */
+  private var firstKeptLine = 0
   /** The loaded model isn't Gemma 4, so it's spoken to through its own chat template ([TemplateChat]). */
   @Volatile private var templateMode = false
   private var refreshJob: Job? = null
@@ -182,10 +188,10 @@ class Conversation(
       GemmaPrompt.build(system, turns, tools, unfinished, tailTools, tailText, think)
   }
 
-  private fun promptParts(tools: List<Tool>): PromptParts {
+  private fun promptParts(tools: List<Tool>, notes: String = memoryNotes): PromptParts {
     val often = connectors.oftenChangedToolNames()
     val (tail, stable) = tools.map { it.spec }.partition { it.name in often }
-    val tailText = listOf(voiceHints(tools), memoryNotes).filter { it.isNotBlank() }.joinToString("\n\n")
+    val tailText = listOf(voiceHints(tools), notes).filter { it.isNotBlank() }.joinToString("\n\n")
     return PromptParts(systemPrompt(tools), stable, tail, tailText, thinking())
   }
 
@@ -202,7 +208,8 @@ class Conversation(
   fun refreshModels() {
     _localModels.value = store.listModels()
     if (store.selectedPath == null && !crashedThisRun) {
-      val first = _localModels.value.firstOrNull { "abliterated" in it.name } ?: _localModels.value.firstOrNull()
+      val usable = _localModels.value.filter { store.mayLoadByItself(it.path) }
+      val first = usable.firstOrNull { "abliterated" in it.name } ?: usable.firstOrNull()
       first?.let { chooseModel(it.path) }
     }
   }
@@ -213,11 +220,20 @@ class Conversation(
    */
   fun refreshSystemPrompt() {
     val model = _localModels.value.firstOrNull { it.path == store.selectedPath } ?: return
+    // Instructions too long to load may be what was just changed.
+    if (_brain.value is BrainState.Failed) return loadSelected()
     if (_brain.value !is BrainState.Ready) return
     refreshJob?.cancel()
     refreshJob = scope.launch {
       delay(REFRESH_WAIT_MS)
-      oneReplyAtATime.withLock { prepareInstructions(model) }
+      try {
+        oneReplyAtATime.withLock { if (_brain.value is BrainState.Ready) prepareInstructions(model) }
+      } catch (e: CancellationException) {
+        throw e  // a kind of IllegalStateException, and not a failure
+      } catch (e: IllegalStateException) {
+        // Uncaught, it would close the app. The next reply reads them again and shows what's wrong.
+        Log.e(TAG, "The new instructions couldn't be read", e)
+      }
     }
   }
 
@@ -241,6 +257,7 @@ class Conversation(
   }
 
   fun chooseModel(path: String) {
+    store.unblock(path)
     store.selectedPath = path
     _selectedPath.value = path
     loadSelected()
@@ -251,7 +268,8 @@ class Conversation(
     val model = _localModels.value.firstOrNull { it.path == path }
     if (model == null) {
       if (path != null) Log.w(TAG, "The chosen model is no longer there: $path")
-      _brain.value = BrainState.NoModel
+      val stopped = _localModels.value.firstOrNull { !store.mayLoadByItself(it.path) }
+      _brain.value = if (stopped == null) BrainState.NoModel else BrainState.Failed("${stopped.name} stopped the app while loading, so it isn't loaded by itself. Choose it in Models to try again.")
       return
     }
     val previousLoad = loadJob
@@ -266,12 +284,13 @@ class Conversation(
     }
   }
 
-  /** Frees the model's memory, unless a reply is being written. The chat stays. */
-  suspend fun rest() {
+  /** Frees the model's memory, unless a reply is being written or it's no longer [wanted] once it's free. The chat stays. */
+  suspend fun rest(wanted: () -> Boolean = { true }) {
     if (_writing.value) return
     refreshJob?.cancelAndJoin()
     oneReplyAtATime.withLock {
       val ready = _brain.value as? BrainState.Ready ?: return
+      if (!wanted()) return
       _brain.value = BrainState.Resting(ready.name)
       preparedPrefix = null
       engine.unload()
@@ -348,48 +367,62 @@ class Conversation(
     message: String,
     source: String = "chat",
     onAnswer: (text: String, steps: List<GemmaPrompt.ToolUse>, specs: List<ToolSpec>) -> Unit = { _, _, _ -> },
-  ) = oneReplyAtATime.withLock {
-    val history = earlierTurns()
+  ) {
+    awake()
+    oneReplyAtATime.withLock { reply(message, source, onAnswer) }
+  }
+
+  private suspend fun reply(
+    message: String,
+    source: String,
+    onAnswer: (text: String, steps: List<GemmaPrompt.ToolUse>, specs: List<ToolSpec>) -> Unit,
+  ) {
+    // Anyone in earshot can ask a locked phone, so what the user said before and what it remembers stay out of it.
+    val locked = keyguard.isKeyguardLocked
+    val recall = memoryRecall.takeIf { !locked && remembers() }
+    val learner = memoryLearner.takeIf { !locked && remembers() }
+    val notes = if (locked) "" else memoryNotes
+    val history = earlierTurns(onlyLocked = locked)
     val replyId = nextLineId.incrementAndGet()
     _lines.update {
-      it + ChatLine(nextLineId.incrementAndGet(), fromUser = true, text = message) +
-        ChatLine(replyId, fromUser = false, text = "", startedMs = System.currentTimeMillis())
+      it + ChatLine(nextLineId.incrementAndGet(), fromUser = true, text = message, whileLocked = locked) +
+        ChatLine(replyId, fromUser = false, text = "", startedMs = System.currentTimeMillis(), whileLocked = locked)
     }
     _writing.value = true
     var firstStats: TurnStats? = null
-    var tools = connectors.enabledTools()
     val toolUses = mutableListOf<GemmaPrompt.ToolUse>()
-    val maxSteps = settings.maxToolSteps.value
-    var outsideTextSeen = OutsideTexts.inHistory(history, tools.map { it.spec })
-    val maybeAnswer = memoryLearner?.answerFor(message, outsideTextSeen)
-    val preRecall = memoryRecall?.recallBeforeReply(message) ?: RecallResult.EMPTY
-    if (!preRecall.isEmpty) {
-      memoryRecall?.markUsed(preRecall)
-      if (preRecall.hasUntrustedOutsideText) outsideTextSeen = true
-    }
-    var userTurnText = buildString {
-      if (preRecall.contextBlock.isNotEmpty()) {
-        append(preRecall.contextBlock).append("\n\n")
-      }
-      append(message)
-    }
-    var turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, userTurnText)
     replyJob = currentCoroutineContext()[Job]
     val requestId = actionLog.newId()
     val startMs = System.currentTimeMillis()
     var outcome = LogOutcome.FAILED
     val answer = StringBuilder()
     try {
+      var tools = connectors.enabledTools()
+      val maxSteps = settings.maxToolSteps.value
+      var outsideTextSeen = OutsideTexts.inHistory(history, tools.map { it.spec })
+      val maybeAnswer = learner?.answerFor(message, outsideTextSeen)
+      val preRecall = recall?.recallBeforeReply(message) ?: RecallResult.EMPTY
+      if (!preRecall.isEmpty) {
+        recall?.markUsed(preRecall)
+        if (preRecall.hasUntrustedOutsideText) outsideTextSeen = true
+      }
+      var userTurnText = buildString {
+        if (preRecall.contextBlock.isNotEmpty()) {
+          append(preRecall.contextBlock).append("\n\n")
+        }
+        append(message)
+      }
+      var turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, userTurnText)
       if (preRecall.directAnswer != null && maybeAnswer == null) {
         val direct = preRecall.directAnswer
         updateLine(replyId) { it.copy(text = direct) }
         answer.append(direct)
         onAnswer(direct, emptyList(), tools.map { it.spec })
         outcome = LogOutcome.DONE
-        return@withLock
+        return
       }
       connectors.replyStarted()
-      val contextUses = connectors.requestContext()
+      val contextUses = if (locked) emptyList() else connectors.requestContext()
       contextUses.forEach { use ->
         toolUses += use
         outsideTextSeen = true
@@ -415,7 +448,7 @@ class Conversation(
         val toolNames = tools.map { it.spec.name }
         answer.clear()
         if (templateMode) {
-          val call = templateStep(turns, tools, toolUses, replyId)
+          val call = templateStep(turns, tools, toolUses, replyId, notes)
           if (call == null) {
             answer.append(_lines.value.firstOrNull { it.id == replyId }?.text.orEmpty())
             break
@@ -431,7 +464,7 @@ class Conversation(
         val textBefore = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
         val reader = ReplyReader(toolNames)
         reader.add(callOpening)
-        val prompt = fitToMemory(turns, tools, toolUses) + callOpening
+        val prompt = fitToMemory(turns, tools, toolUses, notes) + callOpening
         val show: (String) -> Unit = { fresh ->
           if (fresh.isNotEmpty()) {
             updateLine(replyId) { it.copy(text = it.text + fresh) }
@@ -453,14 +486,14 @@ class Conversation(
             continue
           }
           val said = MoodTags.strip(reader.visibleText())
-          if (!memoryFallbackTried && step < maxSteps && MemoryParser.looksUncertain(said) && memoryRecall != null) {
-            val fallback = memoryRecall.recallOnMiss(vaultForFallback(), message)
+          if (!memoryFallbackTried && step < maxSteps && MemoryParser.looksUncertain(said) && recall != null) {
+            val fallback = recall.recallOnMiss(vaultForFallback(), message)
             val novelHits = fallback.hits.filter { hit -> preRecall.hits.none { it.id == hit.id } }
             if (novelHits.isNotEmpty() && fallback.contextBlock.isNotEmpty()) {
               memoryFallbackTried = true
               Log.i(TAG, "Reply sounded uncertain; found ${novelHits.size} local memory hit(s), retrying once")
               if (fallback.hasUntrustedOutsideText) outsideTextSeen = true
-              memoryRecall.markUsed(fallback)
+              recall.markUsed(fallback)
               userTurnText = "${fallback.contextBlock}\n\n$userTurnText"
               turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, userTurnText)
               updateLine(replyId) { it.copy(text = textBefore) }
@@ -531,8 +564,8 @@ class Conversation(
         .map { ToolResults.forHistory(it.result) }
       val problems = connectors.replyFinished(message, reply, actions)
       if (problems.isNotEmpty()) updateLine(replyId) { it.copy(note = "Error: ${problems.joinToString("; ")}") }
-      memoryLearner?.learnAfterTurn(message, reply, toolUses, outsideTextSeen)
-      maybeAnswer?.let { memoryLearner?.keepAnswer(it, toolUses.drop(contextUses.size), outsideTextSeen) }?.let { saved ->
+      learner?.learnAfterTurn(message, reply, toolUses, outsideTextSeen)
+      maybeAnswer?.let { learner?.keepAnswer(it, toolUses.drop(contextUses.size), outsideTextSeen) }?.let { saved ->
         updateLine(replyId) { it.copy(note = "Saved to memory: ${saved.displayText()}. Say \"forget ${saved.subject}\" to remove it.") }
       }
       outcome = LogOutcome.DONE
@@ -555,16 +588,18 @@ class Conversation(
   }
 
   /** The chat so far, as the model should read it again. */
-  private fun earlierTurns(): List<GemmaPrompt.Turn> {
-    val shown = _lines.value.filter { it.text.isNotBlank() || it.toolUses.isNotEmpty() }
-    val newestReply = shown.lastOrNull { !it.fromUser }?.id
-    return shown.map { line ->
+  private fun earlierTurns(onlyLocked: Boolean): List<GemmaPrompt.Turn> {
+    val shown = _lines.value.withIndex().filter { (index, line) ->
+      index >= firstKeptLine && (line.text.isNotBlank() || line.toolUses.isNotEmpty()) && (line.whileLocked || !onlyLocked)
+    }
+    val newestReply = shown.lastOrNull { !it.value.fromUser }?.value?.id
+    return shown.map { (index, line) ->
       // Only the newest reply keeps its steps whole ("call the second one" needs them); older ones keep one line each.
       val uses = line.toolUses.map { use ->
         val result = SaveHint.without(ToolResults.forHistory(use.result))
         use.copy(result = if (line.id == newestReply) result else ToolResults.oneLine(result, OLD_STEP_CHARS))
       }
-      GemmaPrompt.Turn(if (line.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, line.text, uses)
+      GemmaPrompt.Turn(if (line.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, line.text, uses, index)
     }
   }
 
@@ -590,8 +625,9 @@ class Conversation(
     tools: List<Tool>,
     toolUses: List<GemmaPrompt.ToolUse>,
     replyId: Long,
+    notes: String,
   ): ToolCall? {
-    val system = listOf(systemPrompt(tools), voiceHints(tools), memoryNotes).filter { it.isNotBlank() }.joinToString("\n\n")
+    val system = listOf(systemPrompt(tools), voiceHints(tools), notes).filter { it.isNotBlank() }.joinToString("\n\n")
     var recent = startingWithUser(turns.takeLast(TEMPLATE_TURNS_KEPT))
     var uses = toolUses
     var result = ""
@@ -688,21 +724,26 @@ class Conversation(
       if (index >= uses.size - keepWhole) use else use.copy(result = ToolResults.forHistory(use.result).take(SHORT_RESULT_CHARS))
     }
 
-  // When the chat outgrows the model's memory, drop down to half full in one go: dropping turns
-  // makes the model re-read the rest, so doing that only rarely keeps most replies fast.
+  // When the chat outgrows the model's memory, drop it down to half the room the instructions leave in one go: dropping
+  // turns makes the model re-read the rest, so doing that only rarely keeps most replies fast.
   private suspend fun fitToMemory(
     turns: List<GemmaPrompt.Turn>,
     tools: List<Tool>,
     unfinishedToolUses: List<GemmaPrompt.ToolUse>,
+    notes: String,
   ): String {
     var kept = turns
-    val parts = promptParts(tools)
+    val parts = promptParts(tools, notes)
     var prompt = parts.build(kept, unfinishedToolUses)
     if (engine.countTokens(prompt) + replyTokens() < CONTEXT_TOKENS) return prompt
-    while (kept.size > 1 && engine.countTokens(prompt) > CONTEXT_TOKENS / 2) {
+    val instructionTokens = engine.countTokens(parts.prefix)
+    val halfFull = instructionTokens + (CONTEXT_TOKENS - replyTokens() - instructionTokens) / 2
+    while (kept.size > 1 && engine.countTokens(prompt) > halfFull) {
       kept = kept.drop(2.coerceAtMost(kept.size - 1))
       prompt = parts.build(kept, unfinishedToolUses)
     }
+    // The request being answered has no position yet: it and its reply are the last two lines.
+    if (kept.size < turns.size) firstKeptLine = kept.first().position.takeIf { it >= 0 } ?: (_lines.value.size - 2)
     // A long task's own tool results can fill the memory by themselves: cut the older ones, then all of them.
     for (keepWhole in listOf(WHOLE_RESULTS_KEPT, 0)) {
       if (engine.countTokens(prompt) + replyTokens() < CONTEXT_TOKENS) break

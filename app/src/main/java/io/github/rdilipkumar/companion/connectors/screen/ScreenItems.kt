@@ -180,7 +180,8 @@ object ScreenItems {
   private fun idWords(viewId: String?): String? {
     val name = viewId?.substringAfter(":id/", "")?.takeIf { it.isNotEmpty() } ?: return null
     if (!name.all { it.isLetter() || it == '_' }) return null
-    return name.replace('_', ' ').trim().ifEmpty { null }
+    // sendButton says Send as much as send_button does.
+    return name.replace('_', ' ').replace(Regex("(?<=\\p{Ll})(?=\\p{Lu})"), " ").trim().ifEmpty { null }
   }
 
   private fun clean(text: String?): String? {

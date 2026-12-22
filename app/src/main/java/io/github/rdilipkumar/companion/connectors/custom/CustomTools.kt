@@ -139,12 +139,15 @@ object CustomTools {
   }
 
   private val breaksOut = Regex("[\"'`$\\\\;|&<>(){}\\n\\r]")
+  /** `type "…"` and `press "…"` never reach a shell unquoted, so "Guns N' Roses" and "rock & roll" are fine there. */
+  private val breaksOutOfText = Regex("[\"`$\\\\;|<>{}\\n\\r]")
 
   /** The script's lines with each {blank} filled in; {minutes*60} is the number the user gave, times 60. */
   fun script(tool: CustomTool, values: Map<String, String>): List<String> = tool.template.lines().filter { it.isNotBlank() }.map { line ->
     scriptBlank.replace(line) { match ->
       val value = values[match.groupValues[1]] ?: throw ToolInputException("${match.groupValues[1]} is missing")
-      if (breaksOut.containsMatchIn(value)) throw ToolInputException("${match.groupValues[1]} can't hold quotes or signs like $ ; |")
+      val breaks = if (line.startsWith("type ") || line.startsWith("press ")) breaksOutOfText else breaksOut
+      if (breaks.containsMatchIn(value)) throw ToolInputException("${match.groupValues[1]} can't hold quotes or signs like $ ; |")
       val times = match.groupValues[2].toIntOrNull() ?: return@replace value
       (value.trim().toIntOrNull() ?: throw ToolInputException("${match.groupValues[1]} must be a whole number, got \"$value\"")).times(times).toString()
     }

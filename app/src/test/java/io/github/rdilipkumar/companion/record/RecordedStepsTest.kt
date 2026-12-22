@@ -5,6 +5,7 @@ import io.github.rdilipkumar.companion.connectors.screen.ScreenNode
 import io.github.rdilipkumar.companion.connectors.screen.ScreenWindow
 import io.github.rdilipkumar.companion.connectors.screen.WindowKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -204,6 +205,23 @@ class RecordedStepsTest {
     val under = Spots.at(listOf(ScreenWindow(dialer, null, WindowKind.APP, Box(0, 0, 100, 100), field)), 50, 50)
     assertTrue(under.password)
     assertNull(under.spot)
+  }
+
+  @Test
+  fun `with two named fields the taps stay, so each text goes into its own`() {
+    val to = spot("To", id = "$dialer:id/to")
+    val message = spot("Message", id = "$dialer:id/message")
+    val seen = listOf(touch(1000, to), Clicked(1050, to), Typed(1200, to, "98765"), touch(3000, message), Clicked(3050, message), Typed(3200, message, "on my way"))
+    assertEquals(listOf(OpenApp(dialer), Tap(to), Type(to, "98765"), Tap(message), Type(message, "on my way")), steps.of(seen))
+  }
+
+  @Test
+  fun `a button that turned out riskier than the script says isn't pressed`() {
+    fun button(vararg words: String) = ScreenNode(clickable = true, children = words.map { ScreenNode(text = it) })
+    assertTrue(Spots.isRiskier(button("Delete"), "OK"))
+    assertTrue(Spots.isRiskier(button("Delete"), "Send"))
+    listOf("OK" to "OK", "Send" to "Send", "Call Mom" to "Call", "Dark theme" to "Dark theme").forEach { (found, wanted) -> assertFalse(found, Spots.isRiskier(button(found), wanted)) }
+    assertFalse(Spots.isRiskier(button("Mom", "10:41", "Please call me when you land"), "Mom"))
   }
 
   @Test

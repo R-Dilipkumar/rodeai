@@ -28,8 +28,20 @@ object Workflows {
   private const val MAX_DEPTH = 3
   private const val STEP_RESULT_CHARS = 1500
   private const val RESULT_CHARS = 3000
+  private val stepLine = Regex("\\nStep \\d+ \\w+: ")
+
+  /** Whether a failed tool's error also holds what its earlier steps gave back. */
+  fun repeatsSteps(error: String): Boolean = stepLine.containsMatchIn(error)
 
   private val placeholder = Regex("\\{([^{}]*)\\}")
+  /** In a shell command, awk's {print $2} and the shell's ${name} aren't blanks. */
+  private val shellPlaceholder = Regex("(?<!\\$)\\{([a-z][a-z0-9_]{0,29})\\}")
+
+  private fun blanksIn(tool: String, key: String): Regex = if (tool == "shell" && key == "command") shellPlaceholder else placeholder
+
+  private fun blanks(step: WorkflowStep): List<String> =
+    step.values.flatMap { (key, value) -> blanksIn(step.tool, key).findAll(value).map { it.groupValues[1] }.toList() }
+
   private val stepRef = Regex("step([1-9][0-9]?)")
   private val builtInValues = setOf("today", "now")
   private val keyAt = Regex("(?:^|\\s)([a-z_][a-z0-9_]*)=")
@@ -47,10 +59,9 @@ object Workflows {
       if (values.isEmpty() && rest.substring(0, key.range.first).isNotBlank()) break
       val start = key.range.last + 1
       if (rest.startsWith("\"", start)) {
-        val close = rest.indexOf('"', start + 1)
-        if (close < 0) throw ToolInputException("step \"$text\": a quote is never closed")
-        values[key.groupValues[1]] = rest.substring(start + 1, close)
-        at = close + 1
+        val (value, end) = quoted(rest, start) ?: throw ToolInputException("step \"$text\": a quote is never closed")
+        values[key.groupValues[1]] = value
+        at = end
       } else {
         val next = keyAt.find(rest, start)
         val end = next?.range?.first ?: rest.length
@@ -62,18 +73,61 @@ object Workflows {
     return WorkflowStep(tool, values)
   }
 
+  /** The value in quotes from [start] and where it ends. A quote inside it is written \", or left as it is when more of the value follows. */
+  private fun quoted(text: String, start: Int): Pair<String, Int>? {
+    val value = StringBuilder()
+    var at = start + 1
+    while (at < text.length) {
+      val next = text.getOrNull(at + 1)
+      when {
+        text[at] == '\\' && (next == '"' || next == '\\') -> {
+          value.append(next)
+          at += 2
+        }
+        text[at] == '"' && (next == null || keyAt.matchesAt(text, at + 1) || text.substring(at + 1).isBlank()) -> return value.toString() to at + 1
+        else -> value.append(text[at++])
+      }
+    }
+    return null
+  }
+
+  /** One step per line, except where a quoted value goes on over several lines. */
+  fun parseSteps(text: String): List<WorkflowStep> {
+    val steps = mutableListOf<WorkflowStep>()
+    var open = ""
+    for (line in text.lines()) {
+      val soFar = if (open.isEmpty()) line else "$open\n$line"
+      if (soFar.isBlank()) continue
+      open = if (openingQuote.containsMatchIn(soFar) && !closed(soFar)) soFar else ""
+      if (open.isEmpty()) steps += parseStep(soFar)
+    }
+    if (open.isNotEmpty()) steps += parseStep(open)
+    return steps
+  }
+
+  private val openingQuote = Regex("(?:^|\\s)[a-z_][a-z0-9_]*=\"")
+
+  private fun closed(step: String): Boolean = try {
+    parseStep(step)
+    true
+  } catch (_: ToolInputException) {
+    false
+  }
+
   /** `[a=1, "b=2"]` as a small model writes a list becomes `a=1,b=2`, the way the call that worked holds it. */
   fun unbracket(value: String): String {
-    if (value.length < 2 || !value.startsWith('[') || !value.endsWith(']')) return value
+    if (value.length < 2 || !value.startsWith('[') || !value.endsWith(']') || value.startsWith("[ ")) return value
     return value.substring(1, value.length - 1).split(',').map { it.trim().removeSurrounding("\"").trim() }.filter { it.isNotEmpty() }.joinToString(",")
   }
 
   fun formatStep(step: WorkflowStep): String =
-    (listOf(step.tool) + step.values.map { (key, value) -> "$key=${if (keyAt.containsMatchIn(" $value") || value.startsWith('"')) "\"$value\"" else value}" })
+    (listOf(step.tool) + step.values.map { (key, value) -> "$key=${if (needsQuotes(value)) "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" else value}" })
       .joinToString(" ")
 
+  private fun needsQuotes(value: String) = keyAt.containsMatchIn(" $value") || '"' in value || '\n' in value || value.startsWith('[')
+
   fun valuesUsed(steps: List<WorkflowStep>): List<String> =
-    steps.flatMap { step -> step.values.values.flatMap { value -> placeholder.findAll(value).map { it.groupValues[1] }.toList() } }
+    steps.flatMap(::blanks)
       .filter { it !in builtInValues && !stepRef.matches(it) }
       .distinct()
 
@@ -82,7 +136,7 @@ object Workflows {
     if (steps.size > MAX_STEPS) add("A tool can have at most $MAX_STEPS steps.")
     steps.forEachIndexed { index, step ->
       if (step.tool.isBlank()) add("Step ${index + 1} names no tool.")
-      step.values.values.flatMap { value -> placeholder.findAll(value).map { it.groupValues[1] }.toList() }
+      blanks(step)
         .mapNotNull { stepRef.matchEntire(it)?.groupValues?.get(1)?.toInt() }
         .filter { it > index }
         .forEach { add("Step ${index + 1} uses {step$it}, which hasn't run yet.") }
@@ -96,7 +150,7 @@ object Workflows {
     val lines = mutableListOf<String>()
     withContext(Depth(depth + 1)) {
       for ((index, step) in workflow.steps.withIndex()) {
-        val filled = step.values.mapValues { (key, value) -> fill(value, values, results, encoderFor(step.tool, key, value)) }
+        val filled = step.values.mapValues { (key, value) -> fill(blanksIn(step.tool, key), value, values, results, encoderFor(step.tool, key, value)) }
         val result = runStep(ToolCall(step.tool, filled))
         val shown = ToolResults.forHistory(result).take(STEP_RESULT_CHARS)
         lines += "Step ${index + 1} ${step.tool}: $shown"
@@ -113,8 +167,8 @@ object Workflows {
     return lines.joinToString("\n").take(RESULT_CHARS)
   }
 
-  private fun fill(text: String, values: Map<String, String>, results: List<String>, encode: (String) -> String): String =
-    placeholder.replace(text) { match ->
+  private fun fill(blank: Regex, text: String, values: Map<String, String>, results: List<String>, encode: (String) -> String): String =
+    blank.replace(text) { match ->
       val name = match.groupValues[1]
       encode(
         when {
@@ -161,12 +215,12 @@ object Workflows {
     if (step.tool != call.name) return false
     return step.values.all { (key, value) ->
       val called = call.arguments[key]?.let { if (it is List<*>) it.joinToString(",") { item -> item.toString().trim() } else it.toString() } ?: return@all false
-      pattern(value).matches(commas(called))
+      pattern(value, blanksIn(step.tool, key)).matches(commas(called))
     }
   }
 
-  private fun pattern(value: String): Regex {
-    val parts = placeholder.split(commas(value))
+  private fun pattern(value: String, blank: Regex): Regex {
+    val parts = blank.split(commas(value))
     return Regex(parts.joinToString(".+") { Regex.escape(it) }, setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
   }
 
@@ -188,5 +242,7 @@ object Workflows {
       ToolParam("app", ParamType.TEXT, "The app it mainly uses, like Phone.", required = false),
     ),
     risk = Risk.CHANGE,
+    // Its description goes into the instructions of every later chat.
+    sendsOut = { true },
   )
 }

@@ -10,9 +10,13 @@ enum class Mood {
 }
 
 object MoodTags {
-  private val anyTag = Regex("""(\[\w*]|<[^<>]{1,40}>)\s*""")
-  private val unfinishedTag = Regex("""(\[\w*|<[^<>]{0,40})$""")
+  /** [happy], <sigh> or an invented <deep breath>, but not List<String>, 3 < 5 or a [link](address). */
+  private val anyTag = Regex("""(\[(?:${Mood.entries.joinToString("|") { it.name }})]|(?<!\w)<[a-z]+(?: [a-z]+){0,4}>)\s*""", RegexOption.IGNORE_CASE)
+  private val unfinishedTag = Regex("""(\[[a-z]*|(?<!\w)<[a-z ]{0,40})$""", RegexOption.IGNORE_CASE)
 
-  /** The reply as a person should read it, including while it's still being written. */
-  fun strip(text: String): String = text.replace(anyTag, "").replace(unfinishedTag, "")
+  /** The finished reply as a person should read it. */
+  fun strip(text: String): String = text.replace(anyTag, "")
+
+  /** The same while it's still being written: a tag may only have begun. */
+  fun stripWhileWriting(text: String): String = strip(text).replace(unfinishedTag, "")
 }

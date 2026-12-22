@@ -5,6 +5,7 @@ import android.net.Uri
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import io.github.rdilipkumar.companion.connectors.apps.Doors
 import io.github.rdilipkumar.companion.connectors.apps.ScreenOpener
 import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
 
@@ -40,6 +41,7 @@ class ActionRunner(
         if (intent.selector != null || intent.component?.packageName == ownPackage || intent.`package` == ownPackage) {
           throw ToolFailure("An action can't point back into this app or carry a hidden intent.")
         }
+        if (Doors.placesCall(intent.action)) throw ToolFailure("An intent can't place a call. Make the tool again with a step that uses call, which gives time to cancel.")
         val target = intent.`package` ?: intent.component?.packageName ?: "an app"
         opener.start(intent, "No app on this phone takes this intent ($target).", expectScreen = true)
         "Sent it to $target."

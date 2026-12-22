@@ -44,7 +44,10 @@ std::string last_error() {
 }
 
 void throw_error(JNIEnv *env, const std::string &message) {
-    env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), message.c_str());
+    // Only plain characters: a file name in the message can hold any, and ThrowNew wants JNI's own kind of UTF-8.
+    std::string plain = message;
+    std::replace_if(plain.begin(), plain.end(), [](unsigned char c) { return c >= 0x80; }, '?');
+    env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), plain.c_str());
 }
 
 struct Session {
@@ -89,11 +92,72 @@ std::string json_string(const std::string &text) { return "\"" + json_escape(tex
 
 Session *from_handle(jlong handle) { return reinterpret_cast<Session *>(handle); }
 
+void append_utf8(std::string &out, uint32_t c) {
+    if (c < 0x80) {
+        out += static_cast<char>(c);
+    } else if (c < 0x800) {
+        out += static_cast<char>(0xC0 | (c >> 6));
+        out += static_cast<char>(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+        out += static_cast<char>(0xE0 | (c >> 12));
+        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (c & 0x3F));
+    } else {
+        out += static_cast<char>(0xF0 | (c >> 18));
+        out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (c & 0x3F));
+    }
+}
+
+// Real UTF-8, not JNI's own kind (GetStringUTFChars), which writes an emoji as two broken halves: the tokenizer read
+// those as junk, and the JSON parser refused the whole chat.
 std::string to_string(JNIEnv *env, jstring text) {
-    const char *chars = env->GetStringUTFChars(text, nullptr);
-    std::string out(chars);
-    env->ReleaseStringUTFChars(text, chars);
+    const jsize length = env->GetStringLength(text);
+    std::vector<jchar> units(length);
+    env->GetStringRegion(text, 0, length, units.data());
+    std::string out;
+    out.reserve(length);
+    for (jsize i = 0; i < length; i++) {
+        uint32_t c = units[i];
+        if (c >= 0xD800 && c < 0xDC00 && i + 1 < length && units[i + 1] >= 0xDC00 && units[i + 1] < 0xE000) {
+            c = 0x10000 + ((c - 0xD800) << 10) + (units[++i] - 0xDC00);
+        } else if (c >= 0xD800 && c < 0xE000) {
+            c = 0xFFFD;
+        }
+        append_utf8(out, c);
+    }
     return out;
+}
+
+// The other way round: NewStringUTF can crash on bytes that aren't its own kind of UTF-8, and a model can write any bytes.
+jstring to_jstring(JNIEnv *env, const std::string &text) {
+    std::vector<jchar> units;
+    units.reserve(text.size());
+    for (size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        const size_t size = lead < 0x80 ? 1 : lead >= 0xF0 && lead < 0xF5 ? 4 : lead >= 0xE0 && lead < 0xF0 ? 3 : lead >= 0xC2 && lead < 0xE0 ? 2 : 0;
+        uint32_t c = size == 1 ? lead : size == 2 ? lead & 0x1F : size == 3 ? lead & 0x0F : lead & 0x07;
+        bool whole = size > 0 && i + size <= text.size();
+        for (size_t k = 1; whole && k < size; k++) {
+            const auto next = static_cast<unsigned char>(text[i + k]);
+            whole = (next & 0xC0) == 0x80;
+            c = (c << 6) | (next & 0x3F);
+        }
+        if (!whole || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000)) {
+            units.push_back(0xFFFD);
+            i++;
+            continue;
+        }
+        if (c >= 0x10000) {
+            units.push_back(static_cast<jchar>(0xD800 + ((c - 0x10000) >> 10)));
+            units.push_back(static_cast<jchar>(0xDC00 + ((c - 0x10000) & 0x3FF)));
+        } else {
+            units.push_back(static_cast<jchar>(c));
+        }
+        i += size;
+    }
+    return env->NewString(units.data(), static_cast<jsize>(units.size()));
 }
 
 std::vector<llama_token> tokenize_part(const llama_vocab *vocab, const std::string &text, bool parse_special) {
@@ -190,13 +254,15 @@ jint begin_tokens(JNIEnv *env, Session *s, const std::vector<llama_token> &token
     return static_cast<jint>(reused);
 }
 
-std::string message_json(const common_chat_msg &msg) {
+std::string message_json(const common_chat_msg &msg, bool finished) {
+    // While it's being written, the text can stop in the middle of a character: that one comes with the next token.
+    const std::string content = finished ? msg.content : msg.content.substr(0, complete_utf8_length(msg.content));
     std::string calls;
     for (const auto &call : msg.tool_calls) {
         if (!calls.empty()) calls += ",";
         calls += "{\"name\":" + json_string(call.name) + ",\"arguments\":" + json_string(call.arguments) + "}";
     }
-    return "{\"content\":" + json_string(msg.content) + ",\"reasoning\":" + json_string(msg.reasoning_content) +
+    return "{\"content\":" + json_string(content) + ",\"reasoning\":" + json_string(msg.reasoning_content) +
            ",\"tool_calls\":[" + calls + "]}";
 }
 
@@ -234,7 +300,7 @@ Java_io_github_rdilipkumar_companion_llm_LlamaNative_trimMappedFile(JNIEnv *env,
 
 JNIEXPORT jstring JNICALL
 Java_io_github_rdilipkumar_companion_llm_LlamaNative_systemInfo(JNIEnv *env, jobject) {
-    return env->NewStringUTF(llama_print_system_info());
+    return to_jstring(env, llama_print_system_info());
 }
 
 JNIEXPORT jlong JNICALL
@@ -343,7 +409,7 @@ Java_io_github_rdilipkumar_companion_llm_LlamaNative_chatBegin(JNIEnv *env, jobj
     std::string info = "{\"format\":" + json_string(common_chat_format_name(s->chat->format())) +
                        ",\"prompt_tokens\":" + std::to_string(tokens.size()) + ",\"reused\":" + std::to_string(reused) +
                        ",\"stops\":[" + stops + "]}";
-    return env->NewStringUTF(info.c_str());
+    return to_jstring(env, info);
 }
 
 // The chat-template turn's reply as parsed so far (or for good, with finish), as JSON:
@@ -357,9 +423,9 @@ Java_io_github_rdilipkumar_companion_llm_LlamaNative_chatMessage(JNIEnv *env, jo
     }
     try {
         const common_chat_msg &msg = finish ? s->chat->finish() : s->chat->msg();
-        std::string json = message_json(msg);
+        std::string json = message_json(msg, finish);
         if (finish) s->chat.reset();
-        return env->NewStringUTF(json.c_str());
+        return to_jstring(env, json);
     } catch (const std::exception &e) {
         s->chat.reset();
         throw_error(env, std::string("The model's reply couldn't be read: ") + e.what());
@@ -399,7 +465,7 @@ Java_io_github_rdilipkumar_companion_llm_LlamaNative_ggufInfo(JNIEnv *env, jobje
                        ",\"has_chat_template\":" + (gguf_find_key(g, "tokenizer.chat_template") >= 0 ? "true" : "false") +
                        "}";
     gguf_free(g);
-    return env->NewStringUTF(info.c_str());
+    return to_jstring(env, info);
 }
 
 // Reads one batch of the prompt and returns how many tokens are left. Reading in steps lets a

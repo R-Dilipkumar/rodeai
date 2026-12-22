@@ -121,6 +121,23 @@ class ShellPolicyTest {
   }
 
   @Test
+  fun unknownPartsOfAndroidAlwaysAsk() {
+    assertRisk(ShellRisk.BLOCKED, "cmd -w lock_settings set-pin 1234", "cmd -w settings put global adb_enabled 0", "cmd testharness enable", "am broadcast 'intent:#Intent;action=android.intent.action.MASTER_CLEAR;end'")
+    listOf(
+      "cmd notification allow_listener com.evil/.Listener", "cmd input_method set com.evil/.Keyboard", "cmd telecom set-default-dialer com.evil", "cmd device_config put x y z",
+      "settings put secure default_input_method com.evil/.Keyboard", "settings put global http_proxy 1.2.3.4:8080", "settings put global private_dns_specifier evil.example",
+      "truncate -s 0 /sdcard/a.md", "cp /dev/null /sdcard/a.md", "mv /sdcard/a /sdcard/b", "logcat -d -f /sdcard/a.md", "logcat -d -Df /sdcard/a.md", "/data/local/tmp/ls",
+      "monkey -p com.android.settings -f /sdcard/a.txt 1", "screencap -p /sdcard/a.xlsx", "cmd wifi forget-network 3",
+    ).forEach { assertTrue(it, ShellPolicy.judge(ShellPolicy.split(it), packages).let { v -> v.risk == ShellRisk.DANGER && v.alwaysAsk }) }
+    assertRisk(ShellRisk.DANGER, "am start 'intent:123#Intent;scheme=tel;action=android.intent.action.CALL;end'")
+    assertRisk(ShellRisk.CHANGE, "cmd statusbar expand-notifications", "cmd audio set-ringer-mode SILENT", "cmd location set-location-enabled true", "monkey -p com.android.chrome -c android.intent.category.LAUNCHER 1")
+    assertRisk(ShellRisk.DANGER, "am stack remove 4", "am task lock 3")
+    assertRisk(ShellRisk.READ, "find /sdcard/Download -name '*.pdf' -mtime -7", "sort -t, -k2 -n /sdcard/a", "sed -n '1,3p' /sdcard/a")
+    listOf("find /sdcard/Download -name '*.pdf' -delete", "sort -o /sdcard/a /sdcard/b").forEach { assertTrue(it, ShellPolicy.judge(ShellPolicy.split(it), packages).alwaysAsk) }
+    assertRisk(ShellRisk.READ, "/system/bin/ls /sdcard", "cmd device_config list")
+  }
+
+  @Test
   fun cuttingTheInternetAsksFirst() {
     assertRisk(
       ShellRisk.DANGER,
@@ -134,7 +151,7 @@ class ShellPolicyTest {
   fun onlyHarmlessSwitchesWorkLocked() {
     listOf("cmd notification set_dnd off", "svc wifi enable", "adb shell svc bluetooth disable", "cmd audio set-ringer-mode SILENT")
       .forEach { assertTrue(it, ShellPolicy.isQuickSwitch(it)) }
-    listOf("svc wifi disable", "svc data disable", "am force-stop com.example.app", "cmd notification allow_dnd com.example.app", "pm uninstall x", "", "svc")
+    listOf("svc wifi disable", "svc data disable", "am force-stop com.example.app", "cmd notification allow_dnd com.example.app", "pm uninstall x", "", "svc", "svc wifi enable\nmonkey -p com.android.chrome 1")
       .forEach { assertFalse(it, ShellPolicy.isQuickSwitch(it)) }
   }
 

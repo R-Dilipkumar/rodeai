@@ -56,7 +56,7 @@ class EvalModel(private val serverUrl: String, private val think: Boolean = fals
   }
 
   /** The model's whole answer to [prompt], in words. */
-  fun write(prompt: String): String = complete(prompt).first
+  fun write(prompt: String): String = complete(GemmaPrompt.plain(prompt)).first
 
   fun countTokens(text: String): Int = post("tokenize", buildJsonObject { put("content", text) }).getValue("tokens").jsonArray.size
 

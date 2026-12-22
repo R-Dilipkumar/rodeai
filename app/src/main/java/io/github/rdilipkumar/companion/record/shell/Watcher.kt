@@ -65,7 +65,7 @@ class Watcher(private val eyes: ShellEyes, private val onSeen: (Seen) -> Unit) {
         }
       }
       AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ->
-        if (!event.isPassword && event.source?.isPassword != true) {
+        if (!event.isPassword && event.source?.let(NodeCopy::isPassword) != true) {
           onSeen(Typed(event.eventTime, spotOf(event, app).copy(label = "", beside = emptyList()), event.text.joinToString(" ")))
         }
       AccessibilityEvent.TYPE_VIEW_SCROLLED -> onSeen(Scrolled(event.eventTime, app))

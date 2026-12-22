@@ -111,6 +111,7 @@ class ToolMakerTest {
     val tool = ToolMaker.script(story("note milk", listOf(Type(Spot("notes"), "milk"))), listOf("open com.example.notes", "type \"milk\""), emptySet()).tool!!
     assertEquals("open com.example.notes\ntype \"{text}\"", tool.template)
     assertEquals("type \"two eggs\"", CustomTools.script(tool, mapOf("text" to "two eggs")).last())
+    for (fine in listOf("Guns N' Roses", "rock & roll")) assertEquals("type \"$fine\"", CustomTools.script(tool, mapOf("text" to fine)).last())
     for (bad in listOf("x\"; reboot", "$(reboot)", "a\nreboot", "`id`")) assertThrows(ToolInputException::class.java) { CustomTools.script(tool, mapOf("text" to bad)) }
   }
 

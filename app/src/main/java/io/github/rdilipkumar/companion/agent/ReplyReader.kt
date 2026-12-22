@@ -59,8 +59,8 @@ class ReplyReader(private val toolNames: Collection<String> = emptyList()) {
   }
 
   private fun mightBePlainCall(visible: String): Boolean {
-    if (MoodTags.strip(visible.take(shownLength)).isNotBlank()) return false
-    val lead = MoodTags.strip(visible).trimStart()
+    if (MoodTags.stripWhileWriting(visible.take(shownLength)).isNotBlank()) return false
+    val lead = MoodTags.stripWhileWriting(visible).trimStart()
     if (lead.isEmpty()) return false
     return toolNames.any { name ->
       listOf("$name{", "$name(", "$name:").any { opening -> opening.startsWith(lead) || lead.startsWith(opening) } ||

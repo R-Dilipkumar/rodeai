@@ -35,6 +35,8 @@ fun AppScreen(viewModel: CompanionViewModel) {
     containerColor = harness.bg,
     bottomBar = {
       Column {
+        // The chat shows a waiting question itself; on any other page it would be answered by nobody and count as no.
+        if (tab != TAB_CHAT) ApprovalBar(viewModel)
         HorizontalDivider(color = harness.line)
         NavigationBar(containerColor = harness.surface, tonalElevation = 0.dp) {
           tabs.forEach { (id, label, icon) ->

@@ -135,6 +135,20 @@ class WorkflowsTest {
   }
 
   @Test
+  fun aShellScriptStepSurvivesTheEditor() {
+    val commands = listOf(
+      "dumpsys battery | awk '/temperature/ {print \$2/10}'", "echo \"a\" b=1", "n=0; for i in 1 2; do n=\$((n+i)); done; echo \"\${n}\"", "echo a\necho b=2", "\"/system/bin/ls\" x", "[ -f /sdcard/a ]",
+      "grep 'a\\b' /sdcard/x=1",
+    )
+    val steps = commands.map { WorkflowStep("shell", mapOf("command" to it, "find" to "x y")) }
+    assertEquals(steps, Workflows.parseSteps(steps.joinToString("\n", transform = Workflows::formatStep)))
+    assertEquals(emptyList<String>(), Workflows.valuesUsed(steps))
+    assertEquals(listOf("minutes"), Workflows.valuesUsed(listOf(WorkflowStep("shell", mapOf("command" to "echo {minutes} | awk '{print \$1}'")))))
+    assertTrue(Workflows.untried(steps, steps.map { ToolCall(it.tool, it.values) }).isEmpty())
+    assertEquals("echo \"hi\" there", Workflows.parseStep("shell command=\"echo \"hi\" there\"").values["command"])
+  }
+
+  @Test
   fun aValueIsEncodedInALinkAndQuotedInACommand() {
     val link = Workflows.encoderFor("do", "target", "tel:{step1}")
     assertEquals("%2B91%2098765%2043210", link("+91 98765 43210"))

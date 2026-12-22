@@ -14,7 +14,8 @@ class Connectors(
   private val installed: () -> List<Connector> = { emptyList() },
 ) {
   init {
-    val names = fixed.flatMap { connector -> connector.tools.map { it.spec.name } }
+    // Not the user's own tools: one saved long ago can have the name of a newer built-in, which then simply wins.
+    val names = fixed.filterNot { it.toolsChangeOften }.flatMap { connector -> connector.tools.map { it.spec.name } }
     val repeated = names.groupBy { it }.filterValues { it.size > 1 }.keys
     require(repeated.isEmpty()) { "Two connectors offer tools with the same name: $repeated" }
     require(fixed.map { it.id }.toSet().size == fixed.size) { "Two connectors share an id" }

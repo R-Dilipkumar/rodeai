@@ -37,6 +37,39 @@ class MemoryNoteTest {
   }
 
   @Test
+  fun forgetsWhateverSmallWordsTheRequestHas() {
+    val note = MemoryNote.withFact(MemoryNote.empty(), "Other", "Locker code is 4471", "2026-12-11").first
+    assertEquals(listOf("Locker code is 4471 (2026-12-11)"), MemoryNote.without(note, "my locker code").second)
+  }
+
+  @Test
+  fun forgetsWhoSomeoneIs() {
+    val note = MemoryNote.withFact(MemoryNote.empty(), "People", "My boss is Karthik", "2026-12-11").first
+    assertEquals(1, MemoryNote.without(note, "boss").second.size)
+    assertEquals(1, MemoryNote.without(note, "my boss").second.size)
+  }
+
+  @Test
+  fun oneFactAboutAPersonNeverReplacesAnother() {
+    var note = MemoryNote.empty()
+    listOf("The user is vegetarian", "The user is allergic to peanuts", "Mom is allergic to penicillin", "Mom is in Chennai", "There is a spare key at the office").forEach {
+      val (after, replaced) = MemoryNote.withFact(note, "Other", it, "2026-12-11")
+      assertNull(it, replaced)
+      note = after
+    }
+    assertEquals(5, MemoryNote.lines(note).size)
+  }
+
+  @Test
+  fun whatMattersMostStaysWhenTheNoteIsTooLong() {
+    var note = MemoryNote.withFact(MemoryNote.empty(), "About you", "Call me boss", "2026-12-01").first
+    (1..40).forEach { note = MemoryNote.withFact(note, "Other", "Clock$it app package is com.example.clock$it", "2026-12-12").first }
+    note = MemoryNote.withFact(note, "People", "Asha likes tea", "2026-12-20").first
+    val prompt = MemoryNote.forPrompt(note, 300)!!
+    assertTrue(prompt, "Call me boss" in prompt && "Asha likes tea" in prompt)
+  }
+
+  @Test
   fun unknownSectionsGoToOther() {
     assertEquals("People", MemoryNote.section("people"))
     assertEquals("About you", MemoryNote.section("you"))

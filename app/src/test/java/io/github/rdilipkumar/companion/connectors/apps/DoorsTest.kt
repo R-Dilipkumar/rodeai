@@ -25,6 +25,17 @@ class DoorsTest {
     assertEquals(Doors.NO_WEB_SEARCH, Doors.webSearch(Doors.VIEW, "https://duckduckgo.com/?q=weather", appNamed = false))
     assertNull(Doors.webSearch(Doors.SEARCH, null, appNamed = true))
     assertNull(Doors.webSearch(Doors.VIEW, "https://en.m.wikipedia.org/wiki/Chennai", appNamed = false))
+    listOf("https://wa.me/911234567890?text=hello", "https://example.com/?p=123", "https://www.google.com/maps/search/?api=1&query=airport")
+      .forEach { assertNull(it, Doors.webSearch(Doors.VIEW, it, appNamed = false)) }
+    listOf("https://search.yahoo.com/search?p=weather", "https://yandex.com/search/?lr=1&text=weather", "https://www.google.com/search?q=weather")
+      .forEach { assertEquals(it, Doors.NO_WEB_SEARCH, Doors.webSearch(Doors.VIEW, it, appNamed = false)) }
+  }
+
+  @Test
+  fun `a call is only ever dialed here, however the action is written`() {
+    listOf("call", "CALL", "android.intent.action.CALL", "android.intent.action.CALL_PRIVILEGED", "android.intent.action.call")
+      .forEach { assertEquals(it, Doors.DIAL, Doors.actionName(it)) }
+    assertEquals("android.intent.action.VIEW", Doors.actionName("android.intent.action.VIEW"))
     assertNull(Doors.actionName(" "))
     assertThrows(ToolInputException::class.java) { Doors.actionName("dial;rm") }
     assertEquals("dial", Doors.shortAction(Doors.DIAL))

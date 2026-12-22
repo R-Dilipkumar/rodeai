@@ -279,6 +279,14 @@ class SqliteMemoryStore(
     }
   }
 
+  override suspend fun keepRecipes(kind: String, names: Set<String>): Unit = withContext(Dispatchers.IO) {
+    oneAtATime.withLock {
+      val db = open()
+      val saved = db.prepare("SELECT name FROM recipes WHERE kind = ?").use { it.bindText(1, kind); buildList { while (it.step()) add(it.getText(0)) } }
+      (saved - names).forEach { gone -> db.prepare("DELETE FROM recipes WHERE name = ?").use { it.bindText(1, gone); it.step() } }
+    }
+  }
+
   override suspend fun getRecipe(name: String): MemoryRecipe? = withContext(Dispatchers.IO) {
     oneAtATime.withLock { getRecipeLocked(open(), name) }
   }
@@ -287,14 +295,20 @@ class SqliteMemoryStore(
     oneAtATime.withLock {
       val db = open()
       val hash = markdown.hashCode().toString()
-      val prevHash = db.prepare("SELECT value FROM meta WHERE name = 'memory_md_hash'").use { if (it.step()) it.getText(0) else null }
+      val prevHash = db.prepare("SELECT value FROM meta WHERE name = '$NOTE_HASH'").use { if (it.step()) it.getText(0) else null }
       if (prevHash == hash) return@withLock
-      for (line in MemoryNote.lines(markdown)) {
-        val parsed = MemoryParser.parseFact(line.text, line.section, MemoryFact.SOURCE_USER, nowMs) ?: continue
-        val existing = if (parsed.subject.isNotEmpty()) findFactByKindAndSubject(db, parsed.kind, parsed.subject) else null
-        if (existing == null) insertFactRow(db, parsed)
+      val plan = MemorySync.plan(MemoryNote.lines(markdown), listFactsLocked(db, kind = null, pinnedOnly = false, limit = ALL_FACTS), nowMs)
+      db.execSQL("BEGIN")
+      try {
+        plan.gone.forEach { fact -> db.prepare("DELETE FROM facts WHERE id = ?").use { it.bindLong(1, fact.id); it.step() } }
+        plan.changed.forEach { updateFactRow(db, it) }
+        plan.new.forEach { insertFactRow(db, it) }
+        db.execSQL("COMMIT")
+      } catch (e: Exception) {
+        db.execSQL("ROLLBACK")
+        throw e
       }
-      db.prepare("INSERT OR REPLACE INTO meta(name, value) VALUES('memory_md_hash', ?)").use { it.bindText(1, hash); it.step() }
+      db.prepare("INSERT OR REPLACE INTO meta(name, value) VALUES('$NOTE_HASH', ?)").use { it.bindText(1, hash); it.step() }
     }
   }
 
@@ -323,9 +337,28 @@ class SqliteMemoryStore(
     }
   }
 
-  private fun open(): SQLiteConnection {
-    connection?.let { return it }
+  /** The index only repeats the note, the saved chats and the saved tools, so a damaged one is made again. */
+  private fun open(): SQLiteConnection = connection ?: try {
+    openNow()
+  } catch (e: SQLiteException) {
+    Log.e(TAG, "The memory index can't be opened, so it's made again", e)
+    listOf("", "-wal", "-shm", "-journal").forEach { File(databaseFile.path + it).delete() }
+    openNow()
+  }
+
+  private fun openNow(): SQLiteConnection {
     val db = BundledSQLiteDriver().open(databaseFile.path)
+    try {
+      prepare(db)
+    } catch (e: SQLiteException) {
+      db.close()
+      throw e
+    }
+    connection = db
+    return db
+  }
+
+  private fun prepare(db: SQLiteConnection) {
     val version = db.prepare("PRAGMA user_version").use { if (it.step()) it.getLong(0) else 0L }
     if (version != SCHEMA_VERSION) {
       Log.i(TAG, "Memory DB format $version -> $SCHEMA_VERSION: initializing tables")
@@ -396,8 +429,6 @@ class SqliteMemoryStore(
     db.execSQL("CREATE TRIGGER IF NOT EXISTS recipes_ad AFTER DELETE ON recipes BEGIN INSERT INTO recipes_fts(recipes_fts, rowid, name, intent, keywords) VALUES ('delete', old.id, old.name, old.intent, old.keywords); END")
     db.execSQL("CREATE TRIGGER IF NOT EXISTS recipes_au AFTER UPDATE ON recipes BEGIN INSERT INTO recipes_fts(recipes_fts, rowid, name, intent, keywords) VALUES ('delete', old.id, old.name, old.intent, old.keywords); INSERT INTO recipes_fts(rowid, name, intent, keywords) VALUES (new.id, new.name, new.intent, new.keywords); END")
     db.execSQL("PRAGMA user_version = $SCHEMA_VERSION")
-    connection = db
-    return db
   }
 
   private fun refreshChunks(db: SQLiteConnection, vault: VaultFiles) {
@@ -587,6 +618,9 @@ class SqliteMemoryStore(
 
   private companion object {
     const val SCHEMA_VERSION = 2L
+    /** Its own name since 0.4.1: earlier versions never took deleted or edited lines over, so the note is read once more. */
+    const val NOTE_HASH = "memory_note_hash"
+    const val ALL_FACTS = 100_000
     const val FACT_COLS = "id, kind, subject, value, aliases, tags, source, verified, pinned, salience, access_count, created_ms, updated_ms, last_used_ms, expires_ms"
   }
 }

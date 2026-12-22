@@ -173,7 +173,9 @@ class MemorySystemTest {
 
     // A new request after "I don't know" is not an answer: its turn ran a tool, so nothing is saved.
     learner.learnAfterTurn("what is my bike plate?", "I don't know your bike plate.", emptyList(), outsideTextSeen = false)
-    val request = learner.answerFor("turn on wifi", outsideTextSeen = false)!!
+    assertNull(learner.answerFor("turn on wifi", outsideTextSeen = false))
+    learner.learnAfterTurn("what is my bike plate?", "I don't know your bike plate.", emptyList(), outsideTextSeen = false)
+    val request = learner.answerFor("wifi on", outsideTextSeen = false)!!
     val wifi = listOf(GemmaPrompt.ToolUse(ToolCall("shell", mapOf("command" to "svc wifi enable")), "Done."))
     assertNull(learner.keepAnswer(request, wifi, outsideTextSeen = false))
     assertEquals(1, mirrored.size)
@@ -211,6 +213,36 @@ class MemorySystemTest {
     assertTrue(store.getRecipe("close_clock")!!.active)
     learner.learnAfterTurn("close clock", "failed", listOf(GemmaPrompt.ToolUse(ToolCall("close_clock", emptyMap()), "Error: failed")), outsideTextSeen = false)
     assertFalse(store.getRecipe("close_clock")!!.active)
+  }
+
+  @Test
+  fun smallTalkAfterAnUnknownIsNeverSavedAsTheAnswer() {
+    listOf("tell me a joke", "ok thanks anyway", "haha never mind that", "I have eggs and rice", "never mind, play some music", "Thanks!", "you're no help")
+      .forEach { assertNull(it, MemoryParser.fromPendingAnswer("wi-fi password", it)) }
+    assertEquals("4471", MemoryParser.fromPendingAnswer("gym locker code", "it's 4471.")?.value)
+    assertEquals("4471", MemoryParser.fromPendingAnswer("gym locker code", "My gym locker code is 4471")?.value)
+    assertNull(MemoryParser.pendingSubjectFor("what's the score of the match?"))
+    assertEquals("gym locker code", MemoryParser.pendingSubjectFor("what is my gym locker code?"))
+  }
+
+  @Test
+  fun theIndexFollowsLinesTheUserEditedOrDeleted() {
+    fun note(vararg lines: String) = lines.map { MemoryNote.Line("Other", it) }
+    val first = MemorySync.plan(note("Wi-Fi password is abc (2026-12-01)", "Likes tea (2026-12-01)", "Gym is at 6 (2026-12-01)"), emptyList(), 1L)
+    val indexed = first.new.mapIndexed { index, fact -> fact.copy(id = index + 1L) }
+    assertEquals(3, indexed.size)
+
+    val same = MemorySync.plan(note("Wi-Fi password is abc (2026-12-01)", "Likes tea (2026-12-01)", "Gym is at 6 (2026-12-01)"), indexed, 2L)
+    assertEquals(MemorySync.Plan(emptyList(), emptyList(), emptyList()), same)
+
+    val edited = MemorySync.plan(note("Wi-Fi password is xyz (2026-12-02)", "Likes tea (2026-12-01)"), indexed, 3L)
+    assertEquals(listOf("xyz"), edited.changed.map { it.value })
+    assertEquals(listOf("Gym is at 6"), edited.gone.map { it.displayText() })
+    assertTrue(edited.new.isEmpty())
+
+    // What Rodeai learned itself is in the note in its own words, and stays.
+    val clock = MemoryFact(id = 9, kind = MemoryFact.KIND_DEVICE, subject = "clock", value = "com.example.clock")
+    assertEquals(MemorySync.Plan(emptyList(), emptyList(), emptyList()), MemorySync.plan(note("clock app package is com.example.clock (2026-12-01)"), listOf(clock), 4L))
   }
 
   @Test

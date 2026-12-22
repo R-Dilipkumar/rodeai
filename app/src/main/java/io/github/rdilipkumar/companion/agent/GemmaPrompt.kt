@@ -15,7 +15,8 @@ object GemmaPrompt {
   /** [thought]: what the model thought before the call, kept only while the reply it belongs to goes on. */
   data class ToolUse(val call: ToolCall, val result: String, val thought: String = "", val durationMs: Long = 0)
 
-  data class Turn(val role: Role, val text: String, val toolUses: List<ToolUse> = emptyList())
+  /** [position]: where it stands in the chat, to know which turns were dropped. */
+  data class Turn(val role: Role, val text: String, val toolUses: List<ToolUse> = emptyList(), val position: Int = -1)
 
   /**
    * The part that doesn't change between turns, so its work can be saved and reused. [tailTools] and [tailText] go

@@ -1,7 +1,8 @@
 package io.github.rdilipkumar.companion.connectors.vault
 
+import android.util.Log
+import androidx.sqlite.SQLiteException
 import io.github.rdilipkumar.companion.agent.AnswerCheck
-
 import io.github.rdilipkumar.companion.agent.ChangeRecorder
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
@@ -60,9 +61,12 @@ class VaultConnector(
     val vault = openVault() ?: return@withContext null
     try {
       val note = readMemory(vault)
-      memoryStore?.let { store ->
-        store.syncFromMarkdown(note)
-        store.pruneIfDue(memoryConfig())
+      try {
+        memoryStore?.syncFromMarkdown(note)
+        memoryStore?.pruneIfDue(memoryConfig())
+      } catch (e: SQLiteException) {
+        // The index only helps to find lines; the note itself has to be in the chat without it too.
+        Log.e("Companion", "The memory index couldn't follow the note", e)
       }
       // The whole note, not only what a message's words find: a standing rule ("call me boss") must hold in every chat.
       MemoryNote.forPrompt(note, MAX_FACTS_CHARS)
@@ -77,12 +81,12 @@ class VaultConnector(
       vault.writeText(MemoryNote.PATH, it)
     }
 
-  /** Saves the note the user edited by hand. */
-  suspend fun writeMemory(text: String) = withContext(Dispatchers.IO) {
+  /** Saves the note the user edited by hand, unless a chat changed it since they opened it as [opened]. */
+  suspend fun writeMemory(text: String, opened: String) = withContext(Dispatchers.IO) {
     val vault = openVault() ?: throw noVault()
-    val full = text.trimEnd() + "\n"
-    vault.writeText(MemoryNote.PATH, full)
-    memoryStore?.syncFromMarkdown(full)
+    if (readMemory(vault) != opened) throw IOException("A chat changed the note while you were editing, so nothing was saved. Open it again to see the new lines.")
+    vault.writeText(MemoryNote.PATH, text.trimEnd() + "\n")
+    // The index follows when the instructions are read again.
     memoryChanged()
   }
 
@@ -122,7 +126,8 @@ class VaultConnector(
     if (removed.isEmpty() && storeRemoved.isEmpty()) return@withVault "Nothing in the memory note is about $about."
     if (removed.isNotEmpty()) save(vault, "memory", MemoryNote.PATH, before, after)
     memoryChanged()
-    val allRemoved = (removed + storeRemoved).distinct()
+    // The index holds the same lines without their dates.
+    val allRemoved = removed + storeRemoved.filter { gone -> removed.none { it.startsWith(gone, ignoreCase = true) } }
     "Forgot: ${allRemoved.joinToString("; ")}"
   }
 

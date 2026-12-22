@@ -35,7 +35,14 @@ class ReplyWorkService : Service() {
       .setOngoing(true)
       .build()
     startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    inFront = true
+    if (!wanted) stopSelf()
     return START_NOT_STICKY
+  }
+
+  override fun onDestroy() {
+    inFront = false
+    super.onDestroy()
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -44,9 +51,12 @@ class ReplyWorkService : Service() {
     private const val TAG = "Companion"
     private const val CHANNEL_ID = "reply_work"
     private const val NOTIFICATION_ID = 3
+    private var wanted = false
+    private var inFront = false
 
     /** Returns false when Android doesn't allow it now (a reply started while the app was already in the background). */
     fun start(context: Context): Boolean = try {
+      wanted = true
       context.startForegroundService(Intent(context, ReplyWorkService::class.java))
       true
     } catch (e: ForegroundServiceStartNotAllowedException) {
@@ -55,7 +65,9 @@ class ReplyWorkService : Service() {
     }
 
     fun stop(context: Context) {
-      context.stopService(Intent(context, ReplyWorkService::class.java))
+      wanted = false
+      // Android closes the app when a service is stopped before it could show its notification; then it stops itself.
+      if (inFront) context.stopService(Intent(context, ReplyWorkService::class.java))
     }
   }
 }

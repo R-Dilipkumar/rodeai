@@ -3,6 +3,8 @@ package io.github.rdilipkumar.companion.connectors.shell
 object ShellOutput {
   const val MAX_CHARS = 1500
   const val DONE = "Done."
+  /** In every failed command's message, right before its exit code and what it printed. */
+  const val FAILED = "failed (exit code"
   private const val MAX_FAILURE_CHARS = 300
 
   private val needsSecurityToggle = Regex("INJECT_EVENTS|WRITE_SECURE_SETTINGS|GRANT_RUNTIME_PERMISSIONS")

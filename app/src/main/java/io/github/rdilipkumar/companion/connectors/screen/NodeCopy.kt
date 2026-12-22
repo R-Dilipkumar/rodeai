@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.connectors.screen
 
 import android.graphics.Rect
+import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
@@ -26,6 +27,19 @@ object NodeCopy {
     )
   }
 
+  /** Also when the eye icon shows it: then only the field's own type still says it's a password. */
+  fun isPassword(node: AccessibilityNodeInfo): Boolean {
+    val kind = node.inputType and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)
+    return node.isPassword || kind in passwordKinds
+  }
+
+  private val passwordKinds = setOf(
+    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+    InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+  )
+
   fun of(node: AccessibilityNodeInfo): ScreenNode? = copy(node, 0, intArrayOf(MAX_NODES))
 
   @Suppress("DEPRECATION")
@@ -46,7 +60,7 @@ object NodeCopy {
       scrollable = node.isScrollable,
       enabled = node.isEnabled,
       selected = node.isSelected,
-      password = node.isPassword,
+      password = isPassword(node),
       focused = node.isFocused,
       bounds = Rect().also(node::getBoundsInScreen).toBox(),
       children = children,

@@ -47,6 +47,19 @@ class ModelStore(context: Context) {
       prefs.edit().putString(KEY_SELECTED, value).apply()
     }
 
+  /** Files whose load stopped the app. They only load again when the user picks them. */
+  private var blocked: Set<String>
+    get() = prefs.getStringSet(KEY_BLOCKED, null).orEmpty().toSet()
+    set(value) {
+      prefs.edit().putStringSet(KEY_BLOCKED, value).commit()
+    }
+
+  fun mayLoadByItself(path: String): Boolean = path !in blocked
+
+  fun unblock(path: String) {
+    if (path in blocked) blocked -= path
+  }
+
   // A bad model file can crash native code, which kills the app with nothing to catch. So: mark before
   // loading, clear after. A mark still there at the next start means the load crashed.
 
@@ -67,7 +80,10 @@ class ModelStore(context: Context) {
     val path = prefs.getString(KEY_LOADING, null) ?: return null
     val stop = howLoadEnded(prefs.getInt(KEY_LOADING_PID, 0))
     endNativeLoad()
-    if (stop.blocksAutoLoad && selectedPath == path) selectedPath = null
+    if (stop.blocksAutoLoad) {
+      blocked += path
+      if (selectedPath == path) selectedPath = null
+    }
     return InterruptedLoad(path, stop)
   }
 
@@ -97,6 +113,7 @@ class ModelStore(context: Context) {
 
   private companion object {
     const val KEY_SELECTED = "selected_path"
+    const val KEY_BLOCKED = "blocked_paths"
     const val KEY_LOADING = "loading_path"
     const val KEY_LOADING_PID = "loading_pid"
     const val KEY_LOADING_SPEECH = "loading_speech"

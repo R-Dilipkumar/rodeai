@@ -62,6 +62,55 @@ class ShellScriptTest {
     ).forEach { script -> judge(script).let { assertEquals(script, ShellRisk.DANGER, it.risk); assertTrue(script, it.alwaysAsk) } }
   }
 
+  private fun assertAlwaysAsks(vararg scripts: String) = scripts.forEach { script ->
+    judge(script).let { assertEquals(script, ShellRisk.DANGER, it.risk); assertTrue(script, it.alwaysAsk) }
+  }
+
+  @Test
+  fun `a command can't hide behind a function, a keyword or a sum`() {
+    assertAlwaysAsks(
+      "rm -rf /sdcard/DCIM; rm() { :; }", "function rm { :; }; rm -rf /sdcard/DCIM", "tee() { :; }; ls; rm /sdcard/a",
+      "'case' x in\nrm -rf /sdcard/DCIM", "\\case x in\nrm -rf /sdcard/DCIM",
+      "set -- a; for i do rm -rf /sdcard/DCIM; done", "set -- a; for i { rm -rf /sdcard/DCIM; }", "echo \$((rm -rf /sdcard/DCIM); (echo hi))",
+      "ls; unset 'x[\$(rm -rf /sdcard/DCIM)]'", "ls; let 'x[\$(rm -rf /sdcard/DCIM)]=1'", "echo a\u00A0#; rm -rf /sdcard/DCIM",
+    )
+    listOf("'case' x in\nrm -rf /sdcard/DCIM\nesac", "echo \${ rm -rf /sdcard/DCIM;}", "echo \${|rm -rf /sdcard/DCIM;}", "echo $\\\n{ rm -rf /sdcard/DCIM;}", "x='y[\$(reboot)]'; echo \$((x))", "echo a\r#; rm -rf /sdcard/DCIM", "for PATH in /sdcard; do ls; done", "export PATH=/sdcard; ls")
+      .forEach { assertThrows(it, ToolInputException::class.java) { judge(it) } }
+  }
+
+  @Test
+  fun `a function called like a program on this phone doesn't hide it`() {
+    val phone = object : PackageFacts by packages {
+      override fun isProgram(name: String) = name == "bmgr"
+    }
+    assertTrue(ShellScript.judge("bmgr wipe x; bmgr() { :; }", phone).alwaysAsk)
+    assertEquals(ShellRisk.READ, ShellScript.judge("greet() { echo hi; }; greet", phone).risk)
+  }
+
+  @Test
+  fun `text tools that write, delete or can't be read in full ask`() {
+    assertAlwaysAsks(
+      "x=-delete; find /sdcard/DCIM \$x", "p='BEGIN{system(\"id\")}'; awk \"\$p\" /sdcard/a", "ls; awk -f /sdcard/a.awk", "s='w /sdcard/a'; sed \"\$s\" /sdcard/b",
+      "ls; sed -ni '' /sdcard/a.md", "ls; sed -n '\$w/sdcard/a.md' /dev/null", "ls; sed 's,a,b,w /sdcard/a' /sdcard/b", "cd /sdcard; sed -n 'w notes' /dev/null",
+      "ls; sed -f /sdcard/a.sed /sdcard/b", "ls; sed 'b;w /sdcard/a' /sdcard/b", "ls; sort -o /sdcard/a /dev/null", "ls; uniq /dev/null /sdcard/a.md", "ls; /data/local/tmp/ls",
+    )
+  }
+
+  @Test
+  fun `everyday text work still runs at once`() {
+    listOf(
+      "ls /sdcard | sed -n '1,3p'", "ls | sed 's/\\.pdf\$//; s/_/ /g'", "ls | sed -E 's/(a|b)[0-9]+/x/gI'", "ls | sed '/^\$/d'", "ls | sort -t, -k2,2n | uniq -c | sort -rn",
+      "f=/sdcard/a; awk -F: '{print \$1}' \"\$f\"", "ls /sdcard/Download/*.pdf", "find /sdcard -name '*.jpg' | wc -l", "for f in /sdcard/*.txt; do cat \"\$f\"; done", "awk '{print \$(NF-1)}' /sdcard/a; ls",
+      "v=\$(dumpsys battery | grep level); echo \"\${v#*: }\"",
+    ).forEach { assertEquals(it, ShellRisk.READ, judge(it).risk) }
+  }
+
+  @Test
+  fun `file name patterns need sh`() {
+    listOf("ls /sdcard/Download/*.pdf", "ls /sdcard/a?", "ls /sdcard/[ab]").forEach { assertTrue(it, ShellScript.isScript(it)) }
+    listOf("[ -f /sdcard/a ]", "find /sdcard -name '*.pdf'").forEach { assertFalse(it, ShellScript.isScript(it)) }
+  }
+
   @Test
   fun `a protected name put together with variables is still blocked`() {
     assertEquals(ShellRisk.BLOCKED, judge("k=x; settings put global adb_enabled \$k").risk)

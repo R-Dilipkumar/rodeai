@@ -161,7 +161,7 @@ class Speaker(
       val written = track.write(chunk.samples, offset, count, AudioTrack.WRITE_BLOCKING)
       if (written < 0) {
         Log.e(TAG, "Voice: could not play audio (code $written)")
-        return
+        break
       }
       offset += written
       writtenFrames += written

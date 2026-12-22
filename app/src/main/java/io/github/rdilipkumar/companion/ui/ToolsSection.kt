@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.ui
 
+import android.app.Activity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,8 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.rdilipkumar.companion.agent.ApprovalRequest
 import io.github.rdilipkumar.companion.agent.BrainState
 import io.github.rdilipkumar.companion.agent.tools.Need
 import io.github.rdilipkumar.companion.agent.tools.Risk
@@ -277,7 +280,7 @@ private fun ToolRow(
 private fun riskWords(risk: Risk): String = when (risk) {
   Risk.READ -> "Only reads: it runs straight away."
   Risk.CHANGE -> "Changes something on the phone."
-  Risk.DANGER -> "Can't be undone: it asks you first, unless you switched asking off in Settings."
+  Risk.DANGER -> "Can't be undone: it always asks you first."
 }
 
 @Composable
@@ -326,21 +329,26 @@ private fun TryTool(viewModel: CompanionViewModel, tool: Tool) {
       }
     },
   ) { Text(if (running) "Running…" else "Try it now") }
-  ApprovalBar(viewModel)
   result?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) } }
 }
 
 @Composable
 internal fun ApprovalBar(viewModel: CompanionViewModel) {
   val approval by viewModel.approvals.pending.collectAsStateWithLifecycle()
-  approval?.let { request ->
+  val activity = LocalContext.current as? Activity
+  fun allow(request: ApprovalRequest, always: Boolean = false) {
+    viewModel.answerApproval(request.id, true, always)
+    if (request.stepAside) activity?.moveTaskToBack(true)
+  }
+  // One with options has its own screen, see CardActivity.
+  approval?.takeIf { it.options.isEmpty() }?.let { request ->
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
       Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(request.question, style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(onClick = { viewModel.answerApproval(request.id, false) }) { Text("Don't") }
-          if (request.canAlwaysAllow) OutlinedButton(onClick = { viewModel.answerApproval(request.id, true, always = true) }) { Text("Always allow") }
-          Button(onClick = { viewModel.answerApproval(request.id, true) }) { Text("Allow") }
+          if (request.canAlwaysAllow) OutlinedButton(onClick = { allow(request, always = true) }) { Text("Always allow") }
+          Button(onClick = { allow(request) }) { Text("Allow") }
         }
       }
     }
@@ -369,8 +377,7 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, onClos
   val params = remember { mutableStateListOf<ParamField>().apply { start?.params?.forEach { add(ParamField(it.name, it.description)) } } }
   var saveError by remember { mutableStateOf<String?>(null) }
 
-  val stepLines = stepsText.lines().filter { it.isNotBlank() }
-  val stepParse = remember(stepsText) { runCatching { stepLines.map(Workflows::parseStep) } }
+  val stepParse = remember(stepsText) { runCatching { Workflows.parseSteps(stepsText) } }
   val steps = stepParse.getOrDefault(emptyList())
   val tool = if (action == CustomAction.STEPS) {
     CustomTool(
@@ -438,6 +445,8 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, onClos
         if (problems.isEmpty()) {
           Text("Try it before saving:", style = MaterialTheme.typography.titleSmall)
           TryTool(viewModel, viewModel.toolFor(tool))
+          // This dialog covers the page, where the question would show.
+          ApprovalBar(viewModel)
         }
         saveError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

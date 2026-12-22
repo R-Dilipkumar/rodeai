@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -68,6 +69,8 @@ class TermuxRunner(private val context: Context) {
       }
     } catch (e: TimeoutCancellationException) {
       throw ToolFailure("Termux didn't answer within ${TIMEOUT_MS / 1000} s. Is it set up to take commands from other apps (allow-external-apps)?")
+    } catch (e: CancellationException) {
+      throw e  // a kind of IllegalStateException, and not a failure
     } catch (e: SecurityException) {
       throw ToolFailure("Termux refused the command: ${e.message}")
     } catch (e: IllegalStateException) {

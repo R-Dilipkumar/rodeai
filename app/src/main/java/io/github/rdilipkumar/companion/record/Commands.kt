@@ -93,7 +93,7 @@ object Commands {
       when (step) {
         is OpenApp -> "open ${step.app}"
         is Tap -> "press \"${step.spot.label}\"".takeIf { step.spot.label.isNotEmpty() }
-        is Type -> "type \"${step.text}\""
+        is Type -> "type \"${step.text}\"".takeIf { step.text.length <= Story.MAX_TYPED_CHARS }
         is Enter -> "enter"
         is UnknownTap, is Secret -> null
       }

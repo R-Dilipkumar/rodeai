@@ -54,7 +54,7 @@ object ToolMaker {
   /** The tool for a recorded call: no presses, just the person and Android's own call. */
   fun call(title: String, steps: List<RecordedStep>, called: Called, takenNames: Set<String>): Draft {
     val word = called.word
-    val hasBlank = PeopleMatcher.words(title).containsAll(PeopleMatcher.words(word))
+    val hasBlank = PeopleMatcher.words(word).let { it.isNotEmpty() && PeopleMatcher.words(title).containsAll(it) }
     val tool = CustomTool(
       name = nameFor(title, if (hasBlank) PeopleMatcher.words(word) else emptySet(), listOfNotNull(BLANK.takeIf { hasBlank }), takenNames),
       description = if (hasBlank) "Calls a person by name, the way the user showed for $word." else "Calls ${called.person.name}, as the user showed.",

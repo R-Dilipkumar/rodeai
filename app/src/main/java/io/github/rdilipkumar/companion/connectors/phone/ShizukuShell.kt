@@ -36,7 +36,8 @@ enum class ShizukuState(val tellUser: String?) {
   READY(null),
 }
 
-data class ShellResult(val exitCode: Int, val output: String)
+/** [output] is what to show: the errors when it failed. [printed] is what it said itself, whatever came with it as errors. */
+data class ShellResult(val exitCode: Int, val output: String, val printed: String = output)
 
 object ShizukuShell {
   const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
@@ -46,6 +47,8 @@ object ShizukuShell {
   private const val SCRIPT_TIMEOUT_S = 60L
   private const val READER_JOIN_MS = 2000L
   private const val WAIT_STEP_MS = 200L
+  private const val PART_CHARS = 8192
+  private const val MAX_OUTPUT_CHARS = 2_000_000
 
   private val newProcess by lazy {
     Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
@@ -143,7 +146,7 @@ object ShizukuShell {
       if (outReader.isAlive || errReader.isAlive) throw ToolFailure("The output of $words couldn't be read in time.")
       val code = process.exitValue()
       if (code != 0) Log.w(TAG, "$words exited $code: ${err.ifBlank { out }.take(200)}")
-      ShellResult(code, if (code == 0) out.toString() else err.toString().ifBlank { out.toString() })
+      ShellResult(code, if (code == 0) out.toString() else err.toString().ifBlank { out.toString() }, printed = out.toString())
     } catch (e: CancellationException) {
       throw e
     } catch (e: RuntimeException) {
@@ -159,8 +162,15 @@ object ShizukuShell {
 
   private fun readInBackground(name: String, into: StringBuilder, stream: () -> InputStream): Thread = thread(name = name) {
     try {
-      val text = stream().bufferedReader().use { it.readText() }
-      synchronized(into) { into.append(text) }
+      // The rest is still read, so the command can end, but a film or an endless file must not fill the app's memory.
+      stream().bufferedReader().use { reader ->
+        val part = CharArray(PART_CHARS)
+        while (true) {
+          val count = reader.read(part)
+          if (count < 0) break
+          synchronized(into) { if (into.length < MAX_OUTPUT_CHARS) into.append(part, 0, count) }
+        }
+      }
     } catch (e: IOException) {
       Log.w(TAG, "Reading $name failed", e)
     } catch (e: RuntimeException) {

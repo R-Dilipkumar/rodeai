@@ -161,7 +161,7 @@ Colours come from each theme's published palette. **Text size** (small, medium, 
 
 ### Safety and openness
 
-- **Turbo** (off by default): normally it asks before sending, paying, calling, raw taps and changing apps. Turn Turbo on to let it act right away when you ask; every action still shows under the reply and in the Log. Even with Turbo on it always asks before anything that can't be undone (deleting files or app data, uninstalling, unknown shell commands) and before sending anything out after it read the screen, a file or a note. See [Safety rules](#safety-rules).
+- **Turbo** (off by default): normally it asks before sending, paying, calling, raw taps and changing apps. Turn Turbo on to let it act right away when you ask; every action still shows under the reply and in the Log. Even with Turbo on it always asks before anything that can't be undone (deleting or overwriting files, deleting app data, uninstalling, unknown shell commands) and before sending anything out after it read the screen, a file or a note. See [Safety rules](#safety-rules).
 - **Show where it touches** (on): draws a fading ring wherever it taps or types in another app. Needs screen control.
 
 ### Hands-free
@@ -234,5 +234,5 @@ Search uses a keyword index (SQLite FTS5) kept in the app's own storage.
 - **Per tool:** any of your tools can be switched off or set to ask first.
 - **Never runs**, whatever the model or you say: turning off USB debugging (it would cut off Shizuku), changing the lock screen, factory reset, removing or disabling core system apps, `kill`.
 - **Shell rules:** single commands and full scripts (pipes, loops, variables, arrays) are parsed and checked command by command before running; anything that can't be checked first asks you. The rules live in [`ShellScript.kt`](../app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellScript.kt) and [`ShellPolicy.kt`](../app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt) and are covered by unit tests.
-- **Locked phone:** only harmless look-ups run, like the time or battery (unless *Work while locked* is on under [Hands-free](#hands-free)). No opening apps, messages, files or reading the screen.
+- **Locked phone:** only harmless look-ups run, like the time or battery (unless *Work while locked* is on under [Hands-free](#hands-free)). No opening apps, messages, files or reading the screen, and it doesn't use its memory or your earlier chat, so nobody nearby can ask about you. The Allow button on a notification needs an unlocked phone too.
 - **After reading outside text** (the screen, a file, a note), sending anything out asks first, so text it read can't quietly steer it into sending your data.

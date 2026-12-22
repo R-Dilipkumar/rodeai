@@ -12,6 +12,15 @@ object MemoryParser {
     """\b(?:don't know|do not know|not sure|no idea|(?:do not|don't) have\b|no information|could not find|couldn't find|found nothing|couldn't find|can't find|don't have that|don't remember|can't remember|i haven't been told|no matching|don't know which|don't know its|tell me what|can you tell me)\b""",
     RegexOption.IGNORE_CASE,
   )
+  private val aboutUser = Regex("""\b(?:my|mine|our|i|i'm|i've|me)\b""", RegexOption.IGNORE_CASE)
+  /** How a new request, a thank-you or small talk starts, rather than an answer. */
+  private val notAnAnswer = Regex(
+    """^(?:ok|okay|thanks|thank|never\s?mind|no|nope|yes|yeah|skip|cancel|forget|leave|drop|good|great|nice|cool|fine|hi|hello|hey|bye|sorry|lol|ha(?:ha)*|wow|hmm|oh|well|""" +
+      """tell|show|open|play|turn|switch|set|call|text|send|write|give|let|lets|let's|find|search|look|check|start|stop|pause|close|make|create|add|remove|delete|""" +
+      """remind|explain|help|sing|say|read|go|take|try|please|you|i\s+(?:want|need|don't|do\s+not|am|have|think|will|just)|i'm|i'll|i've|just)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private const val MAX_ANSWER_CHARS = 100
   private val broadMemoryPattern = Regex(
     """\b(?:what do you remember|what do you know about me|tell me about myself|my facts|my preferences|everything you remember)\b""",
     RegexOption.IGNORE_CASE,
@@ -47,10 +56,9 @@ object MemoryParser {
   fun fromPendingAnswer(pendingSubject: String, reply: String, nowMs: Long = 0L): MemoryFact? {
     val trimmed = reply.trim()
     if (trimmed.isEmpty() || trimmed.endsWith('?') || questionLead.containsMatchIn(trimmed)) return null
-    if (trimmed.length > 180) return null
-    // Ignore refusals or generic acknowledgements.
-    if (trimmed.lowercase() in setOf("no", "nope", "never mind", "nevermind", "skip", "cancel", "ok", "okay", "thanks", "thank you")) return null
-    val cleaned = trimmed.replace(teachingPrefix, "").trim().trimEnd('.')
+    if (trimmed.length > MAX_ANSWER_CHARS) return null
+    val cleaned = trimmed.replace(teachingPrefix, "").trim().replace(Regex("""^(?:it's|it’s|it is|that's|that’s|that is)\s+""", RegexOption.IGNORE_CASE), "").trimEnd('.')
+    if (notAnAnswer.containsMatchIn(cleaned)) return null
     val parsed = triplePattern.matchEntire(cleaned)
     val (subject, value) = if (parsed != null) {
       MemorySearchQuery.normalizeKey(parsed.groupValues[1]) to parsed.groupValues[2].trim()
@@ -82,7 +90,7 @@ object MemoryParser {
 
   /** What the user asked about, kept for 1 turn when Rodeai couldn't answer; null when [userMessage] wasn't a question. */
   fun pendingSubjectFor(userMessage: String): String? {
-    if (!isQuestion(userMessage)) return null
+    if (!isQuestion(userMessage) || !aboutUser.containsMatchIn(userMessage)) return null
     val key = MemorySearchQuery.extractQuestionSubject(userMessage)
     return key.takeIf { it.length in 2..60 }
   }
@@ -92,7 +100,7 @@ object MemoryParser {
       return MemorySearchQuery.normalizeKey(match.groupValues[1]) to match.groupValues[2].trim()
     }
     triplePattern.matchEntire(text)?.let { match ->
-      val head = MemorySearchQuery.normalizeKey(match.groupValues[1])
+      val head = if (MemoryNote.isWhoOrNothing(match.groupValues[1])) "" else MemorySearchQuery.normalizeKey(match.groupValues[1])
       val tail = match.groupValues[2].trim()
       if (head.isNotEmpty() && tail.isNotEmpty()) return head to tail
     }

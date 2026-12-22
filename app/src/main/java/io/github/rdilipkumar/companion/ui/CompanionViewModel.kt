@@ -51,6 +51,7 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -185,6 +186,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   fun resetSettings() {
     settings.resetToDefaults()
+    ModelReadyService.stop(getApplication())
     conversation.refreshSystemPrompt()
     voice.restartIfOn()
   }
@@ -253,9 +255,15 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   /** A call is simply made, with its countdown; any other script is run, checked against the recording, and corrected. */
   fun tryRecorded() = recording.tryOut { draft ->
     val tool = requireNotNull(draft.tool)
-    settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(askFirst = false))
+    // Only for this try: thrown away, a later tool with this name must still ask the first time.
+    val before = settings.toolConfig(tool.name)
+    settings.setToolConfig(tool.name, before.copy(askFirst = false))
     // "Error: call_name stopped at step 1 (call): " and "Step 1 call: " are for the model.
-    tryTool(toolFor(tool), draft.example).let { said -> if (said.startsWith("Error: ")) said.substringAfter("): ") else said.substringAfter(" call: ") }
+    try {
+      tryTool(toolFor(tool), draft.example).let { said -> if (said.startsWith("Error: ")) said.substringAfter("): ") else said.substringAfter(" call: ") }
+    } finally {
+      settings.setToolConfig(tool.name, before)
+    }
   }
 
   /** Saves [tool]; returns why it couldn't be saved, or null. */
@@ -311,7 +319,8 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   /** Runs [tool] now with [values], with the same checks as when the model uses it. Returns what it said. */
   suspend fun tryTool(tool: Tool, values: Map<String, String>): String =
-    conversation.runToolNow(ToolCall(tool.spec.name, values.filterValues { it.isNotBlank() }), tool)
+    // Not the screen's own scope: a tool that switches dark mode restarts the screen, which would stop it halfway.
+    viewModelScope.async { conversation.runToolNow(ToolCall(tool.spec.name, values.filterValues { it.isNotBlank() }), tool) }.await()
 
   fun appLabel(app: String): String {
     if (!Regex("[a-z][\\w]*(\\.[a-z][\\w]*)+").matches(app)) return app
@@ -466,6 +475,10 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   fun tuneWake() {
     viewModelScope.launch {
       wakeResult = null
+      if (!voice.models.wakeFiles().tokens.isFile) {
+        _wakeTuning.value = "Download the wake-word model first."
+        return@launch
+      }
       voice.stop()
       try {
         val phrase = settings.wakePhrase.value
@@ -486,8 +499,12 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
             result.spellings.joinToString(" and ") { "\"${it.pieces.joinToString("").replace("▁", " ").trim().lowercase()}\"" } +
             ". Save to use this."
         }
-      } catch (e: IllegalStateException) {
-        _wakeTuning.value = "Couldn't record: ${e.message}"
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // The speech library reports a bad model by throwing all kinds of errors.
+        Log.e(TAG, "The wake phrase couldn't be tuned", e)
+        _wakeTuning.value = "That didn't work: ${e.message}"
       }
     }
   }
@@ -575,20 +592,18 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   private val _memoryText = MutableStateFlow<String?>(null)
   val memoryText: StateFlow<String?> = _memoryText.asStateFlow()
 
-  fun loadMemory() {
-    viewModelScope.launch {
-      _memoryText.value = try {
-        vaultConnector.memoryText()
-      } catch (e: IOException) {
-        "Couldn't read the memory note: ${e.message}"
-      }
-    }
+  /** Reads the memory note. Returns why it can't be read, or null. */
+  suspend fun loadMemory(): String? = try {
+    _memoryText.value = vaultConnector.memoryText()
+    null
+  } catch (e: IOException) {
+    "Couldn't read the memory note: ${e.message}"
   }
 
-  /** Saves the memory note from the Memory screen. Returns an error, or null when saved. */
-  suspend fun saveMemory(text: String, what: String): String? = try {
-    val before = vaultConnector.memoryText()
-    vaultConnector.writeMemory(text)
+  /** Saves the memory note, [opened] being what it said when the user started. Returns an error, or null when saved. */
+  suspend fun saveMemory(text: String, opened: String, what: String): String? = try {
+    val before = opened
+    vaultConnector.writeMemory(text, opened)
     val after = vaultConnector.memoryText()
     _memoryText.value = after
     val (removed, added) = VaultConnector.lineChanges(before, after.orEmpty())
@@ -606,9 +621,10 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   suspend fun deleteMemoryLine(line: MemoryNote.Line): String? {
+    loadMemory()?.let { return it }
     val text = _memoryText.value ?: return "The memory note isn't loaded."
-    val kept = text.lines().filterNot { it.trimEnd() == "- ${line.text}" }.joinToString("\n")
-    return saveMemory(kept, "Deleted: ${line.text}")
+    val kept = text.lines().filterNot { it.startsWith("- ") && it.removePrefix("- ").trim() == line.text }.joinToString("\n")
+    return saveMemory(kept, text, "Deleted: ${line.text}")
   }
 
   fun stopSpeechDownload(part: SpeechPart) {

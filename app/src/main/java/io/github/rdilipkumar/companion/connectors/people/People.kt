@@ -2,12 +2,15 @@ package io.github.rdilipkumar.companion.connectors.people
 
 import android.content.Context
 import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.util.Log
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import java.io.File
 import java.io.IOException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+
+private const val TAG = "Companion"
 
 /** A contact with a number. [lookupKey] finds them again after a sync gave them a new [id]. */
 data class Person(val id: Long, val lookupKey: String, val name: String, val numbers: List<String>)
@@ -22,7 +25,7 @@ object PeopleMatcher {
   private const val MIN_DIGITS = 6
   private val numberIn = Regex("\\+?[0-9][0-9 ()\\-.]{4,}[0-9]")
 
-  fun words(text: String): Set<String> = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.toSet()
+  fun words(text: String): Set<String> = text.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.isNotEmpty() }.toSet()
 
   /** The people [said] could mean, the closest kind of match only: the same name, then a name inside it, then part of a name. */
   fun matching(said: String, people: List<Person>): List<Person> {
@@ -67,26 +70,47 @@ private fun distinctNumbers(numbers: List<String>): List<String> =
 /** Remembers who each word means, in [file] in the app's private storage. */
 class Picks(private val file: File) {
   private val json = Json { ignoreUnknownKeys = true }
-  private var known: Map<String, Pick> = try {
+  private var known: Map<String, Pick> = load()
+
+  /** An unreadable file is put aside, so the app still starts and only asks again who is meant. */
+  private fun load(): Map<String, Pick> = try {
     if (file.exists()) json.decodeFromString(file.readText()) else emptyMap()
   } catch (e: SerializationException) {
-    throw IOException("The file of remembered contacts can't be read: ${file.path}", e)
+    val kept = File(file.parentFile, "${file.name}.unreadable")
+    Log.e(TAG, "The remembered contacts can't be read, so they're put aside as ${kept.name} (moved: ${file.renameTo(kept)})", e)
+    emptyMap()
+  } catch (e: IOException) {
+    Log.e(TAG, "The remembered contacts can't be read now", e)
+    emptyMap()
   }
 
   /** The person remembered for [said], as they are in [people] now; null when none is, or they're gone. */
   @Synchronized
   fun find(said: String, people: List<Person>): Pair<Person, String>? {
     val wanted = PeopleMatcher.words(said)
-    val pick = known[key(said)] ?: known.entries.filter { wanted.containsAll(PeopleMatcher.words(it.key)) }.map { it.value }.distinct().singleOrNull() ?: return null
+    val names = known.filterKeys { it.isNotEmpty() }
+    val pick = names[key(said)] ?: names[(wanted - fillers).joinToString(" ")]
+      // Words that name someone else, like "Raj Sharma office" after "Raj" was picked, mustn't end at the one picked.
+      ?: names.entries.takeIf { PeopleMatcher.matching(said, people).isEmpty() }
+        ?.filter { wanted.containsAll(PeopleMatcher.words(it.key)) }?.map { it.value }?.distinct()?.singleOrNull()
+      ?: return null
     val person = people.firstOrNull { it.lookupKey == pick.lookupKey } ?: people.firstOrNull { it.id == pick.id } ?: return null
     return person to (person.numbers.firstOrNull { PeopleMatcher.sameNumber(it, pick.number) } ?: return null)
   }
 
+  /** Returns who [said] meant before, for [putBack]. A name without letters, like an emoji, can't be said, so it isn't kept. */
   @Synchronized
-  fun remember(said: String, person: Person, number: String) = write(known + (key(said) to Pick(person.id, person.lookupKey, number)))
+  fun remember(said: String, person: Person, number: String): Pick? {
+    val before = known[key(said)]
+    if (key(said).isNotEmpty()) write(known + (key(said) to Pick(person.id, person.lookupKey, number)))
+    return before
+  }
 
+  /** Makes [said] mean [before] again, or nobody. */
   @Synchronized
-  fun forget(said: String) = write(known - key(said))
+  fun putBack(said: String, before: Pick?) = write(if (before == null) known - key(said) else known + (key(said) to before))
+
+  private val fillers get() = setOf("my", "the", "a", "an", "please")
 
   private fun key(said: String) = PeopleMatcher.words(said).joinToString(" ")
 

@@ -6,12 +6,15 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.util.Log
 import io.github.rdilipkumar.companion.agent.Approvals
+import io.github.rdilipkumar.companion.agent.LogPlace
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.connectors.phone.ShellResult
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
 import io.github.rdilipkumar.companion.connectors.screen.ScreenService
+import java.io.File
+import kotlinx.coroutines.currentCoroutineContext
 
 private const val TAG = "Companion"
 
@@ -57,11 +60,13 @@ class ShellRunner(private val context: Context, private val approvals: Approvals
   }
 
   private suspend fun allow(shown: String, verdict: ShellVerdict, stepAside: Boolean) {
+    // Text the model read from outside may be steering it, so a risky command then asks even with asking off.
+    val steered = currentCoroutineContext()[LogPlace]?.outsideTextSeen == true
     Log.i(TAG, "Shell \"$shown\": ${verdict.risk}, ${verdict.reason}")
     when (verdict.risk) {
       ShellRisk.BLOCKED -> throw ToolFailure("\"$shown\" never runs from the companion: ${verdict.reason}. The user can run it themselves in a shell app.")
       ShellRisk.DANGER -> {
-        if (!approvals.ask("Run \"$shown\"? ${verdict.warning}", always = verdict.alwaysAsk, stepAside = stepAside)) {
+        if (!approvals.ask("Run \"$shown\"? ${verdict.warning}", always = verdict.alwaysAsk || steered, stepAside = stepAside)) {
           throw ToolFailure("The user said no or didn't answer, so \"$shown\" didn't run.")
         }
         if (stepAside) ScreenService.current.value?.waitForOtherAppInFront()
@@ -71,7 +76,7 @@ class ShellRunner(private val context: Context, private val approvals: Approvals
   }
 
   private fun output(shown: String, result: ShellResult, find: String?): String {
-    if (result.exitCode != 0) throw ToolFailure("\"$shown\" failed (exit code ${result.exitCode}): ${ShellOutput.failure(result.output)}")
+    if (result.exitCode != 0) throw ToolFailure("\"$shown\" ${ShellOutput.FAILED} ${result.exitCode}): ${ShellOutput.failure(result.output)}")
     return ShellOutput.shown(result.output, find)
   }
 
@@ -112,11 +117,14 @@ private class InstalledPackages(private val context: Context) : PackageFacts {
     false
   }
 
+  override fun isProgram(name: String): Boolean = PROGRAM_FOLDERS.any { File(it, name).exists() }
+
   private fun homePackage(): String? = context.packageManager
     .resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
     ?.activityInfo?.packageName
 
   private companion object {
+    val PROGRAM_FOLDERS = listOf("/system/bin", "/system/xbin", "/vendor/bin", "/product/bin", "/system_ext/bin", "/odm/bin", "/apex/com.android.runtime/bin", "/apex/com.android.art/bin")
     val CORE_PACKAGES = setOf(
       "android", "com.android.systemui", "com.android.phone", "com.android.settings", "com.android.providers.settings",
       "com.android.shell", "com.android.permissioncontroller", "com.google.android.permissioncontroller",

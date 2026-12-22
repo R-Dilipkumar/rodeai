@@ -13,9 +13,11 @@ import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import io.github.rdilipkumar.companion.agent.tools.ToolParam
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
+import io.github.rdilipkumar.companion.connectors.people.PeopleMatcher
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -61,6 +63,25 @@ object QueryTools {
     }
     return things.single().lastOrNull().orEmpty().ifEmpty { throw ToolFailure("The match has no value.") }
   }
+
+  /**
+   * The number of the one contact [said] names. [rows] are name, number and contact id. Someone called exactly that wins
+   * over longer names; two people with one name are never mixed up, but one person's first number stands for them.
+   */
+  fun contactNumber(said: String, rows: List<List<String?>>): String {
+    val named = rows.filter { PeopleMatcher.words(it[0].orEmpty()) == PeopleMatcher.words(said) }.ifEmpty { rows }
+    val people = named.distinctBy { it[2] }
+    val apart = people.filterIndexed { index, one ->
+      people.take(index).none { it[0].equals(one[0], ignoreCase = true) && PeopleMatcher.sameNumber(it[1].orEmpty(), one[1].orEmpty()) }
+    }
+    if (apart.size > 1) throw ToolFailure("Several match: ${apart.take(MAX_NAMES).joinToString { "${it[0]} (${it[1]})" }}. Ask the user which one.")
+    return apart.single()[1].orEmpty().ifEmpty { throw ToolFailure("The match has no value.") }
+  }
+
+  /** An all-day event starts at midnight UTC, whatever the phone's own time zone. */
+  fun eventTime(beginMs: Long, allDay: Boolean, locale: Locale = Locale.getDefault()): String =
+    SimpleDateFormat(if (allDay) "EEE d MMM" else "EEE d MMM HH:mm", locale).apply { if (allDay) timeZone = TimeZone.getTimeZone("UTC") }.format(Date(beginMs)) +
+      if (allDay) " (all day)" else ""
 
   /** Contacts as `Name: number` lines, each person and number once. */
   fun contactLines(rows: List<List<String?>>): String =
@@ -113,19 +134,18 @@ class QueryConnector(private val context: Context) : Connector {
     if (one && find == null) throw ToolInputException("Say whose in find, like Mom.")
     val uri = if (find == null) Uri.parse("content://com.android.contacts/data/phones")
     else Uri.parse("content://com.android.contacts/data/phones/filter/" + Uri.encode(find))
-    val rows = rows(uri, arrayOf("display_name", "data1"), null, null, "display_name ASC", limit)
+    val rows = rows(uri, arrayOf("display_name", "data1", "contact_id"), null, null, "display_name ASC, is_super_primary DESC", if (one) QueryTools.MAX_ROWS.toInt() else limit)
     if (rows.isEmpty()) throw ToolFailure(if (find == null) "There are no contacts with a number." else "No contact matches \"$find\".")
-    return if (one) QueryTools.single(rows) else QueryTools.contactLines(rows)
+    return if (one) QueryTools.contactNumber(find.orEmpty(), rows) else QueryTools.contactLines(rows.map { it.take(2) })
   }
 
   private fun calendar(find: String?, one: Boolean, limit: Int): String {
     val now = System.currentTimeMillis()
     val until = now + (if (find == null) WEEK_MS else MONTH_MS)
     val uri = Uri.parse("content://com.android.calendar/instances/when/$now/$until")
-    val rows = rows(uri, arrayOf("title", "begin"), find?.let { "title LIKE ?" }, find?.let { arrayOf("%$it%") }, "begin ASC", limit)
+    val rows = rows(uri, arrayOf("title", "begin", "allDay"), find?.let { "title LIKE ?" }, find?.let { arrayOf("%$it%") }, "begin ASC", limit)
     if (rows.isEmpty()) throw ToolFailure(if (find == null) "Nothing is on the calendar in the next 7 days." else "No event in the next 30 days matches \"$find\".")
-    val format = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault())
-    val lines = rows.map { row -> listOf(row[0].orEmpty(), "${row[0].orEmpty()}, ${row[1]?.toLongOrNull()?.let { format.format(Date(it)) }.orEmpty()}") }
+    val lines = rows.map { row -> listOf(row[0].orEmpty(), "${row[0].orEmpty()}, ${row[1]?.toLongOrNull()?.let { QueryTools.eventTime(it, allDay = row[2] == "1") }.orEmpty()}") }
     return if (one) QueryTools.single(lines) else QueryTools.cut(lines.joinToString("\n") { it[1] })
   }
 

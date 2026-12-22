@@ -36,6 +36,8 @@ object ScreenTools {
       "settings, lock the screen, or take a screenshot.",
     params = listOf(ToolParam("button", ParamType.TEXT, "Which one.", choices = buttons)),
     risk = Risk.CHANGE,
+    // It gives back the new screen, notifications included.
+    bringsOutsideText = OutsideText.THIS_REPLY,
     needs = setOf(Need.SCREEN_CONTROL),
   )
 

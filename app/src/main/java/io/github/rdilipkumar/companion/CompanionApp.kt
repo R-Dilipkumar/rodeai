@@ -20,6 +20,7 @@ import android.util.Log
 import android.os.Environment
 import android.view.Gravity
 import androidx.core.content.ContextCompat
+import androidx.sqlite.SQLiteException
 import io.github.rdilipkumar.companion.agent.BrainState
 import io.github.rdilipkumar.companion.agent.Approvals
 import io.github.rdilipkumar.companion.agent.Conversation
@@ -33,6 +34,7 @@ import io.github.rdilipkumar.companion.record.PhoneScript
 import io.github.rdilipkumar.companion.record.Recording
 import io.github.rdilipkumar.companion.record.RecordingHelp
 import io.github.rdilipkumar.companion.record.RecordingState
+import io.github.rdilipkumar.companion.record.ScriptWriter
 import io.github.rdilipkumar.companion.record.ShizukuPhoneShell
 import io.github.rdilipkumar.companion.ui.panel.CardActivity
 import io.github.rdilipkumar.companion.ui.panel.Overlay
@@ -102,7 +104,11 @@ class CompanionApp : Application() {
   val recording: Recording by lazy { Recording(this, scope, File(filesDir, "recording"), people, picks, phoneShell, recordingHelp) }
 
   private val recordingHelp = object : RecordingHelp {
-    override suspend fun freeMemory() = conversation.rest()
+    override suspend fun freeMemory() {
+      // Going home takes a moment. When the user came straight back instead, the model stays.
+      repeat(HOME_CHECKS) { if (appInFront) delay(HOME_CHECK_MS) }
+      conversation.rest(wanted = { !appInFront })
+    }
 
     override suspend fun ask(prompt: String): String? = if (conversation.awake()) conversation.answerOnce(prompt) else null
 
@@ -202,7 +208,7 @@ class CompanionApp : Application() {
     val script = PhoneScript(phoneShell)
     return lines.map { line ->
       val said = script.run(line)
-      if (said.startsWith(ToolRunner.ERROR) || said.startsWith("Not on the screen")) throw ToolFailure("It stopped at \"${line.take(60)}\": ${said.removePrefix(ToolRunner.ERROR).trim()}")
+      if (said.startsWith(ToolRunner.ERROR) || ScriptWriter.stopped(said)) throw ToolFailure("It stopped at \"${line.take(60)}\": ${said.removePrefix(ToolRunner.ERROR).trim()}")
       said.ifEmpty { "Done." }
     }.joinToString("\n")
   }
@@ -221,8 +227,7 @@ class CompanionApp : Application() {
       changes = actionLog,
       knownRecipeNames = { customTools.tools.value.map { it.name }.toSet() },
       onFactSaved = { fact ->
-        val vaultConnector = connectors.all.filterIsInstance<io.github.rdilipkumar.companion.connectors.vault.VaultConnector>().firstOrNull()
-        vaultConnector?.mirrorFact(fact)
+        connectors.all.filterIsInstance<VaultConnector>().firstOrNull()?.mirrorFact(fact)
       },
     )
   }
@@ -233,6 +238,7 @@ class CompanionApp : Application() {
       memoryRecall = memoryRecall,
       memoryLearner = memoryLearner,
       vaultForFallback = { DirectoryVaultFiles(memoryFolder) },
+      remembers = { connectors.all.filterIsInstance<VaultConnector>().any(connectors::isOn) },
     ).also { created ->
       scope.launch {
         combine(created.writing, recording.state) { writing, rec ->
@@ -262,17 +268,23 @@ class CompanionApp : Application() {
     settings.keepEarlierActionSwitches(customTools.tools.value.map { it.name })
     scope.launch(Dispatchers.IO) {
       customTools.tools.collect { list ->
-        list.forEach { tool ->
-          memoryStore.upsertRecipe(
-            MemoryRecipe(
-              name = tool.name,
-              intent = tool.description,
-              keywords = "${tool.name.replace('_', ' ')} ${CustomTools.appOf(tool)} ${tool.description}",
-              stepsJson = CustomTools.plainSteps(tool).joinToString("; "),
-              kind = MemoryRecipe.KIND_CUSTOM_TOOL,
-              source = MemoryFact.SOURCE_RECORDED,
-            ),
-          )
+        try {
+          list.forEach { tool ->
+            memoryStore.upsertRecipe(
+              MemoryRecipe(
+                name = tool.name,
+                intent = tool.description,
+                keywords = "${tool.name.replace('_', ' ')} ${CustomTools.appOf(tool)} ${tool.description}",
+                stepsJson = CustomTools.plainSteps(tool).joinToString("; "),
+                kind = MemoryRecipe.KIND_CUSTOM_TOOL,
+                source = MemoryFact.SOURCE_RECORDED,
+              ),
+            )
+          }
+          memoryStore.keepRecipes(MemoryRecipe.KIND_CUSTOM_TOOL, list.map { it.name }.toSet())
+        } catch (e: SQLiteException) {
+          // Uncaught, it would close the app at every start.
+          Log.e("Companion", "The saved tools couldn't be put in the memory index", e)
         }
       }
     }
@@ -316,8 +328,7 @@ class CompanionApp : Application() {
         } else if (request.options.isNotEmpty()) {
           if (!cardInSight()) approvals.pick(request.id, null)
         } else {
-          panel.showQuestion()
-          if (ScreenService.current.value == null) approvalNotice.show(request)
+          if (!panel.showQuestion()) approvalNotice.show(request)
         }
       }
     }
@@ -432,5 +443,7 @@ class CompanionApp : Application() {
     const val TEST_ACTION = "io.github.rdilipkumar.companion.TEST"
     const val TOOL_ARGUMENT_PREFIX = "arg_"
     const val CARD_MS = 1500L
+    const val HOME_CHECKS = 50
+    const val HOME_CHECK_MS = 100L
   }
 }

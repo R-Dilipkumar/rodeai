@@ -16,7 +16,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -136,12 +138,14 @@ class VoiceLoop(
     return conversation.brain.first { it !is BrainState.Loading && it !is BrainState.Resting } is BrainState.Ready
   }
 
-  private fun loadAndListen() {
+  private suspend fun loadAndListen() {
     val startMs = System.currentTimeMillis()
     val loadedEars = models.loadEars(requireNotNull(models.wakeKeywords()))
     ears = loadedEars
     speech = loadSpeech(models.loadSpeaker())
     Log.i(TAG, "Speech models loaded in ${System.currentTimeMillis() - startMs} ms")
+    // Loading can't be interrupted: stopped meanwhile, the mic must stay off. The stop job frees what was loaded.
+    currentCoroutineContext().ensureActive()
     running = true
     enterWakeWord()
     micThread = thread(name = "mic") {
@@ -172,10 +176,15 @@ class VoiceLoop(
 
   /** Stops listening; with [failure], says why instead of just Off. */
   fun stop(failure: String? = null) {
-    startJob?.cancel()
+    // Kept here: a restart puts its own start job in the field at once, and waiting for that one would wait for ever.
+    val starting = startJob
+    val earlierStop = stopJob
+    starting?.cancel()
     running = false
     stopJob = scope.launch(Dispatchers.Default) {
-      startJob?.join()
+      earlierStop?.join()
+      starting?.join()
+      running = false
       replyJob?.cancelAndJoin()  // it may be using the models about to be freed
       restJob?.join()
       micThread?.join(2000)
@@ -286,8 +295,13 @@ class VoiceLoop(
       restJob?.join()
       conversation.wake()
       val speaker = models.loadSpeaker()
-      speaker.muted = testMute
-      announce(speaker, "Initializing.")
+      try {
+        speaker.muted = testMute
+        announce(speaker, "Initializing.")
+      } catch (e: Exception) {
+        speaker.release()  // stopped before anything else knows it
+        throw e
+      }
       val loaded = loadSpeech(speaker)
       speech = loaded
       val ready = wakeBrain()
@@ -341,12 +355,13 @@ class VoiceLoop(
   // You talked over the reply: stop it, and keep what you're saying (the VAD is still collecting it).
   private fun interrupt() {
     Log.i(TAG, "Interrupted by talking")
-    replyJob?.cancel()
-    speech?.speaker?.stopNow()
     speechDuringReplyMs = 0
     listenUntilMs = System.currentTimeMillis() + FOLLOW_UP_MS
+    // Before the cancel: a reply that ends while the phase still says so goes back to the wake word.
     phase = Phase.LISTENING
     _status.value = VoiceStatus.Listening
+    replyJob?.cancel()
+    speech?.speaker?.stopNow()
   }
 
   private fun startReply(said: FloatArray) {

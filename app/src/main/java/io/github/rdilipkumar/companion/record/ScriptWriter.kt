@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.record
 
+import io.github.rdilipkumar.companion.agent.GemmaPrompt
 import kotlinx.coroutines.delay
 
 /** One recorded job, as short as it can be told. */
@@ -27,6 +28,8 @@ data class Story(
   companion object {
     private const val MAX_WORDS = 8
     private const val MAX_BESIDE_CHARS = 40
+    /** A long note that was already in the field would fill the model's memory by itself. */
+    const val MAX_TYPED_CHARS = 300
 
     fun apps(steps: List<RecordedStep>): Set<String> = steps.mapNotNull { step ->
       when (step) {
@@ -43,7 +46,7 @@ data class Story(
       is OpenApp -> "opened the app ${step.app}"
       is Tap -> "pressed \"${step.spot.label.ifEmpty { step.spot.viewId.substringAfterLast('/') }}\"" +
         if (step.spot.beside.isEmpty()) "" else " (next to: ${step.spot.beside.take(3).joinToString { it.take(MAX_BESIDE_CHARS) }})"
-      is Type -> "typed \"${step.text}\""
+      is Type -> "typed \"${step.text.take(MAX_TYPED_CHARS)}\""
       is UnknownTap -> "pressed something that has no name"
       is Secret -> "typed a password"
       is Enter -> "pressed Enter on the keyboard"
@@ -153,9 +156,13 @@ class ScriptWriter(private val ask: suspend (prompt: String) -> String, private 
     private const val USER = "user"
     private const val MODEL = "model"
     private val complaint = Regex("error|exception|usage|unable|unknown|not found|invalid|not on the screen|no such|bad |didn't|can't", RegexOption.IGNORE_CASE)
-    private val fatalStep = Regex("^(Not on the screen|There's no field to type in|Error: no such app|Error: open takes|Enter didn't work|Typing didn't work|Pressing .+ didn't work)")
+    private val fatalStep = Regex(
+      "^(Not on the screen|There's no field to type in|That's a password field|This phone doesn't let the shell|Error: the app's helper|Error: no such app|Error: open takes|" +
+        "Enter didn't work|Typing didn't work|Pressing .+ didn't work)",
+    )
 
-    private fun stopped(answer: String): Boolean = fatalStep.containsMatchIn(answer.trim())
+    /** Whether [answer] says a step wasn't done, so the ones after it would land in the wrong place. */
+    fun stopped(answer: String): Boolean = fatalStep.containsMatchIn(answer.trim())
 
     fun stillWrong(story: Story, changes: List<Change>, front: String, words: List<String>): List<String> {
       if (story.changes.isEmpty()) {
@@ -184,7 +191,7 @@ class ScriptWriter(private val ask: suspend (prompt: String) -> String, private 
     }
 
     fun prompt(said: List<Pair<String, String>>): String =
-      "<|turn>system\n$RULES<turn|>\n" + said.joinToString("") { (who, text) -> "<|turn>$who\n$text<turn|>\n" } + "<|turn>model\n"
+      "<|turn>system\n$RULES<turn|>\n" + said.joinToString("") { (who, text) -> "<|turn>$who\n${GemmaPrompt.asText(text)}<turn|>\n" } + "<|turn>model\n"
 
     /** The commands in the model's answer, without the wrapping a chat model likes to add. */
     fun lines(answer: String): List<String> = answer.lines().map { it.trim().trim('`').trim().removePrefix("adb shell ").removePrefix("$ ") }

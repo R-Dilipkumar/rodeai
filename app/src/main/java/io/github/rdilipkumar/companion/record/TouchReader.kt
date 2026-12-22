@@ -47,7 +47,11 @@ class TouchReader(private val onDown: (atMs: Long, x: Int?, y: Int?) -> Unit, pr
   }
 
   private fun endOfReport(atMs: Long) {
-    val down = downAtMs ?: return
+    val down = downAtMs ?: run {
+      // A finger that was already down when reading began: its lift must not end the next touch.
+      lifted = false
+      return
+    }
     if (start == null) {
       start = x to y
       onDown(down, x, y)

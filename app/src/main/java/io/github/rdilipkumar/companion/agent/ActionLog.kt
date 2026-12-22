@@ -75,6 +75,8 @@ class LogPlace(
   val source: String,
   /** Outside text was read before this call or by an earlier step inside it, so the next steps that send out ask. */
   @Volatile var outsideTextSeen: Boolean = false,
+  /** What the user wrote for this request, when a person asked for it. */
+  val userWords: String? = null,
 ) : AbstractCoroutineContextElement(Key) {
   companion object Key : CoroutineContext.Key<LogPlace>
 }

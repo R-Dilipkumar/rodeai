@@ -3,12 +3,15 @@ package io.github.rdilipkumar.companion.connectors.screen
 import android.util.Log
 import io.github.rdilipkumar.companion.agent.Approvals
 import io.github.rdilipkumar.companion.agent.GemmaPrompt
+import io.github.rdilipkumar.companion.agent.LogPlace
+import io.github.rdilipkumar.companion.agent.ToolRunner
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
+import kotlinx.coroutines.currentCoroutineContext
 
 private const val TAG = "Companion"
 
@@ -50,7 +53,11 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
   private suspend fun tap(arguments: ToolArguments): String {
     val service = service()
     val item = currentItem(service, arguments.wholeNumber("number")) ?: return outdated("tapped", service.read())
-    if (RiskyActions.asksFirst(item.label)) confirm(service, "Tap ${item.describe()}?", always = RiskyActions.isPermanent(item.label))
+    if (RiskyActions.asksFirst(item.label)) {
+      confirm(service, "Tap ${item.describe()}?", always = RiskyActions.isPermanent(item.label) || steered())
+      // The answer can take minutes, and a list may show something else in that place by then.
+      if (!service.stillShows(item)) return outdated("tapped", service.read())
+    }
     return service.tap(item, arguments.yesNoOrNull("hold") ?: false)
   }
 
@@ -72,7 +79,9 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
     val enter = arguments.yesNoOrNull("enter") ?: RiskyActions.isSearchField(item.label)
     return service.type(item, text, enter) { fieldLabel ->
       if (RiskyActions.isMessageField(fieldLabel) || RiskyActions.isMessageField(item.label)) {
-        confirm(service, "Type \"$text\" into \"$fieldLabel\" and press Enter? That may send it.")
+        confirm(service, "Type \"$text\" into \"$fieldLabel\" and press Enter? That may send it.", always = steered())
+      } else if (steered() && !ToolRunner.inUsersWords(text, currentCoroutineContext()[LogPlace]?.userWords)) {
+        confirm(service, "Type \"$text\" into \"$fieldLabel\" and press Enter? It read text from the screen, a file, a note or a command first, which could be steering it.", always = true)
       }
     }
   }
@@ -96,6 +105,9 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
 
   private fun outdated(action: String, screen: String): String =
     "Nothing was $action yet, because you didn't have the newest screen list. Here it is; use its numbers.\n$screen"
+
+  /** The model has read text from outside, the screen included, so nothing may leave the phone without a yes, not even in Turbo. */
+  private suspend fun steered(): Boolean = currentCoroutineContext()[LogPlace]?.outsideTextSeen == true
 
   private suspend fun confirm(service: ScreenService, question: String, always: Boolean = false) {
     Log.i(TAG, "Risky step: $question")
@@ -126,7 +138,10 @@ object RiskyActions {
   /** A tap that reaches another person, rather than paying for or removing something. */
   fun reachesSomeone(label: String): Boolean = someone.containsMatchIn(label)
 
-  private val permanentTap = Regex("\\b(delete|remov\\w*|erase|format|uninstall|reset|clear all|empty)\\b", RegexOption.IGNORE_CASE)
+  private val permanentTap = Regex(
+    "\\b(delete|remov\\w*|erase|format|uninstall|reset|clear (?:all|data|storage|history|chat\\w*)|empty|trash|discard|leave (?:group|chat|channel))\\b",
+    RegexOption.IGNORE_CASE,
+  )
 
   /** A tap that can't be undone asks even with asking switched off. */
   fun isPermanent(label: String): Boolean = permanentTap.containsMatchIn(label)
@@ -136,7 +151,7 @@ object RiskyActions {
   /** A switch that can take the phone, or a device on its hotspot, offline. */
   fun cutsConnection(label: String): Boolean = connectionSwitch.containsMatchIn(label)
 
-  fun asksFirst(label: String): Boolean = isRiskyTap(label) || cutsConnection(label)
+  fun asksFirst(label: String): Boolean = isRiskyTap(label) || isPermanent(label) || cutsConnection(label)
 
   fun isMessageField(label: String): Boolean = messageField.containsMatchIn(label)
 }

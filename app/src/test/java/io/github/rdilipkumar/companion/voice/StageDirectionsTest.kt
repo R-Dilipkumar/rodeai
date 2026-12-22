@@ -25,6 +25,8 @@ class StageDirectionsTest {
   @Test
   fun ordinaryBracketsAndEmphasisStay() {
     assertEquals("My cat (the small one) is fine.", StageDirections.normalize("My cat (the small one) is fine."))
+    listOf("It's warm (humidity 70%).", "Music (The Beatles) is on.", "It is (paused).", "A (breathable case).").forEach { assertEquals(it, StageDirections.normalize(it)) }
+    assertEquals("<breath> Okay.", StageDirections.normalize("*exhales* Okay."))
     assertEquals("That is *really* good.", StageDirections.normalize("That is *really* good."))
   }
 

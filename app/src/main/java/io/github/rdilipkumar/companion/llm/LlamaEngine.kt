@@ -62,6 +62,7 @@ class LlamaEngine(nativeLibDir: String) {
   /** Throws IllegalStateException if the file can't be loaded. */
   suspend fun load(modelPath: String) = withContext(dispatcher) {
     freeCurrent()
+    loadedPath = null
     val startMs = System.currentTimeMillis()
     handle = LlamaNative.loadModel(modelPath, CONTEXT_TOKENS, THREADS, readThreads, BATCH_TOKENS)
     loadedPath = modelPath
@@ -79,6 +80,7 @@ class LlamaEngine(nativeLibDir: String) {
 
   suspend fun preparePrefix(prefix: String, stateFile: File, stableStart: String, stableFile: File, onProgress: (Float) -> Unit) =
     withContext(dispatcher) {
+      checkLoaded()
       val startMs = System.currentTimeMillis()
       if (restore(stateFile)) {
         holding = prefix
@@ -186,10 +188,17 @@ class LlamaEngine(nativeLibDir: String) {
     return after to (System.nanoTime() - startNs) / 1e6 / tokens
   }
 
-  suspend fun countTokens(text: String): Int = withContext(dispatcher) { LlamaNative.countTokens(handle, text) }
+  /** Native code would crash the app on a model that isn't there: freed, or never loaded. */
+  private fun checkLoaded() = check(handle != 0L) { "No model is loaded. Choose one in Models." }
+
+  suspend fun countTokens(text: String): Int = withContext(dispatcher) {
+    checkLoaded()
+    LlamaNative.countTokens(handle, text)
+  }
 
   /** Writes a reply as a stream of text. Cancel the collector to stop it. */
   fun generate(prompt: String, maxReplyTokens: Int, temperature: Float, onStats: (TurnStats) -> Unit): Flow<String> = flow {
+    checkLoaded()
     val startMs = System.currentTimeMillis()
     val promptTokens = LlamaNative.countTokens(handle, prompt)
     val reused = LlamaNative.beginTurn(handle, prompt, temperature, TOP_K, TOP_P, Random.nextInt())
@@ -226,13 +235,13 @@ class LlamaEngine(nativeLibDir: String) {
    * out by the parser), and hands the final parsed reply (JSON with content and tool_calls) to [onDone].
    */
   fun chatTurn(messagesJson: String, toolsJson: String, maxReplyTokens: Int, temperature: Float, onDone: (String) -> Unit): Flow<String> = flow {
+    checkLoaded()
     val info = LlamaNative.chatBegin(handle, messagesJson, toolsJson, temperature, TOP_K, TOP_P, Random.nextInt())
     val promptTokens = Regex("\"prompt_tokens\":(\\d+)").find(info)?.groupValues?.get(1)?.toInt() ?: 0
     val reused = Regex("\"reused\":(\\d+)").find(info)?.groupValues?.get(1)?.toInt() ?: 0
     Log.i(TAG, "Chat template turn: $info")
     readAll(promptTokens - reused)
     var shown = ""
-    var finished = false
     try {
       var written = 0
       while (written < maxReplyTokens) {
@@ -245,11 +254,10 @@ class LlamaEngine(nativeLibDir: String) {
           shown = content
         }
       }
-      finished = true
+      // Not when it was stopped or broke: half a reply often can't be read, and that would hide the stop or the real error.
+      onDone(LlamaNative.chatMessage(handle, true))
     } finally {
-      val result = LlamaNative.chatMessage(handle, true)
       keepUnderMemoryLimit()
-      if (finished) onDone(result)
     }
   }.flowOn(dispatcher)
 

@@ -137,6 +137,9 @@ class ScreenItemsTest {
     listOf("Aeroplane mode", "Airplane mode", "Flight mode", "Mobile data / On", "Mobile data,Phone signal full.", "Hotspot").forEach {
       assertTrue(it, RiskyActions.asksFirst(it))
     }
+    listOf("Clear all", "Empty trash", "Clear data", "Leave group").forEach { assertTrue(it, RiskyActions.asksFirst(it) && RiskyActions.isPermanent(it)) }
+    val icon = ScreenItems.of(listOf(ScreenNode(viewId = "com.example:id/sendButton", clickable = true))).single()
+    assertTrue(icon.label, RiskyActions.asksFirst(icon.label))
     listOf("Do not disturb", "Bluetooth", "Wi-Fi / Off", "Torch").forEach { assertFalse(it, RiskyActions.asksFirst(it)) }
   }
 

@@ -52,11 +52,20 @@ object MemoryNote {
       .trim()
   }
 
+  private val whoOrNothing = setOf(
+    "the user", "user", "i", "you", "he", "she", "they", "we", "it", "this", "that", "these", "those", "there", "here",
+    "mom", "mum", "mother", "dad", "father", "parents", "sister", "brother", "wife", "husband", "son", "daughter", "partner", "friend", "boss",
+  )
+
+  /** A fact about a whole person ("The user is vegetarian") says one of many things, so a second one mustn't replace the first. */
+  fun isWhoOrNothing(head: String): Boolean =
+    head.trim().lowercase().let { it in whoOrNothing || it.replace(Regex("^(my|your|his|her|their|the user's|user's)\\s+"), "") in whoOrNothing }
+
   /** Adds [fact] under [section], replacing a line about the same subject. Returns the new note and the line it replaced. */
   fun withFact(note: String, section: String, fact: String, date: String): Pair<String, String?> {
     val clean = fact.replace(Regex("\\s+"), " ").trim().trimEnd('.')
     val newLine = "- $clean ($date)"
-    val subject = subject(clean)
+    val subject = subject(clean).takeUnless(::isWhoOrNothing).orEmpty()
     val lines = note.lines().toMutableList()
     if (subject.isNotEmpty()) {
       val same = lines.indexOfFirst { it.startsWith("- ") && subject(it.removePrefix("- ")) == subject }
@@ -86,31 +95,45 @@ object MemoryNote {
   /** Removes every line about [subjectOrText]. Returns the new note and the lines removed. */
   fun without(note: String, subjectOrText: String): Pair<String, List<String>> {
     val wanted = subjectOrText.lowercase().trim().replace("favorite", "favourite").replace("color", "colour")
+    // "my locker code" and "Locker code" are one thing, as they are in the search index.
+    val key = MemorySearchQuery.normalizeKey(subjectOrText)
     val removed = mutableListOf<String>()
     val kept = note.lines().filter { line ->
       if (!line.startsWith("- ")) return@filter true
       val text = line.removePrefix("- ")
-      val match = subject(text) == wanted || text.lowercase() == wanted || text.substringBeforeLast(" (").lowercase() == wanted
+      val match = key.isNotEmpty() && MemorySearchQuery.normalizeKey(subject(text)) == key || subject(text) == wanted || text.lowercase() == wanted || text.substringBeforeLast(" (").lowercase() == wanted
       if (match) removed += text
       !match
     }
     return kept.joinToString("\n") to removed
   }
 
-  /** The note as the model reads it: only sections with lines, newest kept when it's too long. */
+  private val date = Regex("\\((\\d{4}-\\d{2}-\\d{2})\\)\\s*$")
+
+  /** What goes first when the note is too long: who the user is and how they want things, then the newest, then app names Rodeai noted itself. */
+  private fun rank(line: Line): Int = when {
+    line.section == "About you" || line.section == "Preferences" -> 0
+    " app package is " in line.text -> 2
+    else -> 1
+  }
+
+  /** The note as the model reads it: only sections with lines, the ones that matter most kept when it's too long. */
   fun forPrompt(note: String, maxChars: Int): String? {
     val all = lines(note)
     if (all.isEmpty()) return null
-    val kept = mutableListOf<Line>()
+    val byWorth = all.withIndex().sortedWith(
+      compareBy<IndexedValue<Line>> { rank(it.value) }.thenByDescending { date.find(it.value.text)?.groupValues?.get(1).orEmpty() }.thenByDescending { it.index },
+    )
     var length = 0
-    for (line in all.asReversed()) {
-      if (length + line.text.length + 3 > maxChars) break
-      kept += line
-      length += line.text.length + 3
-    }
+    val kept = byWorth.filter { (_, line) ->
+      val fits = length + line.text.length + 3 <= maxChars
+      if (fits) length += line.text.length + 3
+      fits
+    }.sortedBy { it.index }.map { it.value }
+    if (kept.isEmpty()) return null
     return buildString {
       append("What you remember about the user (from their memory note):")
-      kept.asReversed().groupBy { it.section }.forEach { (section, lines) ->
+      kept.groupBy { it.section }.forEach { (section, lines) ->
         append("\n").append(section).append(":")
         lines.forEach { append("\n- ").append(it.text) }
       }

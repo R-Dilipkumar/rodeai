@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.record
 
+import io.github.rdilipkumar.companion.connectors.screen.RiskyActions
 import io.github.rdilipkumar.companion.connectors.screen.ScreenItems
 import io.github.rdilipkumar.companion.connectors.screen.ScreenNode
 import io.github.rdilipkumar.companion.connectors.screen.ScreenWindow
@@ -112,6 +113,20 @@ object Spots {
       val box = node.bounds
       if (near == null || box == null) 0 else abs((box.left + box.right) / 2 - near.first) + abs((box.top + box.bottom) / 2 - near.second)
     }
+  }
+
+  /** What a person would call [node]. */
+  fun nameOf(node: ScreenNode): String = plain(ScreenItems.of(listOf(node)).firstOrNull()?.label.orEmpty())
+
+  /**
+   * Whether pressing [found] does more than the script's [wanted] words say: every dialog's OK button has the same ID, so
+   * "OK" can turn out to be Delete, which the user was never asked about. A row that has the wanted words is the right
+   * one, whatever else it says, like a chat's last message.
+   */
+  fun isRiskier(found: ScreenNode, wanted: String): Boolean {
+    if (words(found).any { it.equals(wanted, ignoreCase = true) }) return false
+    val name = nameOf(found)
+    return RiskyActions.asksFirst(name) && !RiskyActions.asksFirst(wanted) || RiskyActions.isPermanent(name) && !RiskyActions.isPermanent(wanted)
   }
 
   private fun pressable(node: ScreenNode, above: List<ScreenNode>): List<List<ScreenNode>> {

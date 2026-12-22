@@ -36,7 +36,7 @@ internal fun MemorySection(viewModel: CompanionViewModel) {
   var deleting by remember { mutableStateOf<MemoryNote.Line?>(null) }
   var problem by remember { mutableStateOf<String?>(null) }
 
-  LaunchedEffect(Unit) { viewModel.loadMemory() }
+  LaunchedEffect(Unit) { problem = viewModel.loadMemory() }
 
   SectionTitle(
     "What it remembers",
@@ -47,7 +47,7 @@ internal fun MemorySection(viewModel: CompanionViewModel) {
       problem?.let { Text(it, fontSize = 13.sp, color = harness.heavy) }
       val note = text
       if (note == null) {
-        Text("Reading the memory note…", fontSize = 13.sp, color = harness.ink2)
+        if (problem == null) Text("Reading the memory note…", fontSize = 13.sp, color = harness.ink2)
         return@Column
       }
       val lines = MemoryNote.lines(note)
@@ -62,7 +62,12 @@ internal fun MemorySection(viewModel: CompanionViewModel) {
           }
         }
       }
-      FilledTonalButton(onClick = { editing = true }) { Text("Edit the whole note") }
+      FilledTonalButton(onClick = {
+        scope.launch {
+          problem = viewModel.loadMemory()
+          if (problem == null) editing = true
+        }
+      }) { Text("Edit the whole note") }
     }
   }
 
@@ -82,21 +87,28 @@ internal fun MemorySection(viewModel: CompanionViewModel) {
   }
 
   if (editing) {
-    var draft by remember { mutableStateOf(text.orEmpty()) }
+    val opened = remember { text.orEmpty() }
+    var draft by remember { mutableStateOf(opened) }
+    var saveProblem by remember { mutableStateOf<String?>(null) }
     AlertDialog(
       onDismissRequest = { editing = false },
       title = { Text("Memory note") },
       text = {
-        OutlinedTextField(
-          value = draft,
-          onValueChange = { draft = it },
-          modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 420.dp),
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          saveProblem?.let { Text(it, fontSize = 13.sp, color = harness.heavy) }
+          OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 200.dp, max = 380.dp),
+          )
+        }
       },
       confirmButton = {
         TextButton(onClick = {
-          editing = false
-          scope.launch { problem = viewModel.saveMemory(draft, "Edited the whole note") }
+          scope.launch {
+            saveProblem = viewModel.saveMemory(draft, opened, "Edited the whole note")
+            if (saveProblem == null) editing = false
+          }
         }) { Text("Save") }
       },
       dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },

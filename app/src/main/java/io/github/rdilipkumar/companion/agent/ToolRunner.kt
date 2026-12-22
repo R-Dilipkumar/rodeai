@@ -45,7 +45,7 @@ class ToolRunner(
     val tool = tools.firstOrNull { it.spec.name == call.name }
     val callId = log.newId()
     val startMs = System.currentTimeMillis()
-    val checked = withContext(LogPlace(origin.chatId, origin.requestId, callId, origin.source, origin.outsideTextSeen)) { checkAndRun(call, tool, tools, origin) }
+    val checked = withContext(LogPlace(origin.chatId, origin.requestId, callId, origin.source, origin.outsideTextSeen, origin.userWords)) { checkAndRun(call, tool, tools, origin) }
     log.add(
       LogEntry(
         timeMs = startMs,
@@ -102,6 +102,9 @@ class ToolRunner(
       }
       val allowed = approvals.ask(question, always = askFirst || steered || permanent, onAlwaysAllow = alwaysAllow)
       if (asked) approval = "$question ${if (allowed) "Allowed." else "Not allowed (or no answer)."}"
+      if (allowed && phoneLocked() && !allowedLocked) {
+        return Checked("Error: the phone got locked before ${call.name} ran, so it didn't. Ask the user to unlock the phone first.", LogOutcome.REFUSED, approval)
+      }
       if (!allowed) {
         Log.i(TAG, "The user said no to ${call.name} ${call.arguments}")
         return Checked("$REFUSED${call.name} didn't run.", LogOutcome.REFUSED, approval)
@@ -135,23 +138,33 @@ class ToolRunner(
   companion object {
     const val ERROR = "Error:"
     const val REFUSED = "Error: the user said no, so "
-    private const val MEANINGFUL_LETTERS = 4
+    /** Words the model adds or changes itself, like "I am" for "I'm". A short name like Bob, or a "not", isn't one. */
+    private val linkingWords = setOf(
+      "a", "an", "the", "i", "am", "m", "is", "s", "are", "re", "was", "to", "at", "on", "in", "of", "for", "and", "or", "my", "me", "you", "it", "be", "ll", "ve", "d",
+    )
 
     /**
-     * Every value of [call] came from what the user wrote: each number and each word of four letters or more is in it (the
-     * model may still say "I am" for "I'm"). Outside text can't be steering such a call. A value from a param's own
-     * choices, like action=save, is the tool's word, not anyone's text.
+     * Every value of [call] came from what the user wrote: each number and each word but the [linkingWords] is in it.
+     * Outside text can't be steering such a call. A value from a param's own choices, like action=save, is the tool's
+     * word, not anyone's text. A call with no values says nothing about where it came from.
      */
     fun fromUsersWords(call: ToolCall, spec: ToolSpec, userWords: String?): Boolean {
       val said = words(userWords ?: return false).toSet()
+      if (call.arguments.isEmpty()) return false
       return call.arguments.all { (name, value) ->
         val text = value?.toString().orEmpty()
         spec.params.firstOrNull { it.name == name }?.choices?.any { it.equals(text, ignoreCase = true) } == true ||
-          words(text).all { it in said || it.length < MEANINGFUL_LETTERS && it.any(Char::isLetter) }
+          inWords(text, said)
       }
     }
 
-    private fun words(text: String) = Regex("\\p{L}+|\\d+").findAll(text.lowercase()).map { it.value }.toList()
+    /** Whether every word and number of [text] is in what the user wrote. */
+    fun inUsersWords(text: String, userWords: String?): Boolean = userWords != null && inWords(text, words(userWords).toSet())
+
+    private fun inWords(text: String, said: Set<String>): Boolean = words(text).all { it in said || it in linkingWords }
+
+    // With the marks (\p{M}) that hold a Hindi or Tamil word together.
+    private fun words(text: String) = Regex("[\\p{L}\\p{M}]+|\\d+").findAll(text.lowercase()).map { it.value }.toList()
 
     fun failed(result: String): Boolean = result.startsWith(ERROR)
 

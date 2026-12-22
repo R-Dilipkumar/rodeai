@@ -61,7 +61,7 @@ class ApprovalNotice(private val context: Context, private val approvals: Approv
       .setContentIntent(open)
       .setAutoCancel(true)
       .setCategory(Notification.CATEGORY_REMINDER)
-      .addAction(Notification.Action.Builder(null, "Allow", answer(request.id, allowed = true)).build())
+      .addAction(Notification.Action.Builder(null, "Allow", answer(request.id, allowed = true)).setAuthenticationRequired(true).build())
       .addAction(Notification.Action.Builder(null, "Don't", answer(request.id, allowed = false)).build())
       .build()
     manager.notify(NOTIFICATION_ID, notification)

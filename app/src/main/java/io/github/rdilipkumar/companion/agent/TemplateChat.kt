@@ -96,7 +96,7 @@ object TemplateChat {
           put("content", use.result)
         }
       }
-      turns.forEach { turn ->
+      joined(turns).forEach { turn ->
         if (turn.role == GemmaPrompt.Role.USER) {
           addJsonObject {
             put("role", "user")
@@ -114,6 +114,12 @@ object TemplateChat {
       }
       addUses(unfinished)
     }.toString()
+  }
+
+  /** A request whose reply never came leaves two user turns in a row, which many templates refuse: they become one. */
+  private fun joined(turns: List<GemmaPrompt.Turn>): List<GemmaPrompt.Turn> = turns.fold(emptyList()) { kept, turn ->
+    val last = kept.lastOrNull()
+    if (last?.role == GemmaPrompt.Role.USER && turn.role == GemmaPrompt.Role.USER) kept.dropLast(1) + last.copy(text = last.text + "\n\n" + turn.text) else kept + turn
   }
 
   /** The native parser's result: {"content", "reasoning", "tool_calls": [{"name", "arguments"}]}. */

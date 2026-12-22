@@ -186,10 +186,13 @@ class RecordedSteps(private val ownPackage: String, private val homePackages: Se
     return kept
   }
 
-  /** Tapping into a field and then typing in it is one step. */
-  private fun withoutFieldTaps(steps: List<RecordedStep>): List<RecordedStep> = steps.filterIndexed { index, step ->
-    val next = steps.getOrNull(index + 1)
-    !(step is Tap && next is Type && step.spot.viewId.isNotEmpty() && step.spot.viewId == next.field.viewId)
+  /** Tapping into a field and then typing in it is one step, unless there are more fields: then the tap says which one. */
+  private fun withoutFieldTaps(steps: List<RecordedStep>): List<RecordedStep> {
+    if (steps.filterIsInstance<Type>().map { it.field.app to it.field.viewId }.distinct().size > 1) return steps
+    return steps.filterIndexed { index, step ->
+      val next = steps.getOrNull(index + 1)
+      !(step is Tap && next is Type && step.spot.viewId.isNotEmpty() && step.spot.viewId == next.field.viewId)
+    }
   }
 
   private fun appOf(step: RecordedStep): String = when (step) {

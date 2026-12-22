@@ -72,8 +72,11 @@ class FloatingPanel(private val app: CompanionApp) {
     ContextCompat.registerReceiver(app, lockWatcher, filter, ContextCompat.RECEIVER_EXPORTED)
   }
 
-  fun showQuestion() {
-    if (view != null && !_expanded.value) expand()
+  /** Opens the panel for a waiting question; false when the panel isn't on screen to show it. */
+  fun showQuestion(): Boolean {
+    if (view == null) return false
+    if (!_expanded.value) expand()
+    return true
   }
 
   fun attach(newService: ScreenService?) {

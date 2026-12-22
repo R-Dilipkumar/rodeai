@@ -114,6 +114,9 @@ interface MemoryStore {
   suspend fun searchRecipes(query: String, limit: Int, nowMs: Long = System.currentTimeMillis()): List<RecallHit>
   suspend fun getRecipe(name: String): MemoryRecipe? = null
 
+  /** Drops the recipes of [kind] that aren't in [names] any more, like a tool the user deleted. */
+  suspend fun keepRecipes(kind: String, names: Set<String>) {}
+
   suspend fun searchChunks(vault: VaultFiles, query: String, limit: Int): List<RecallHit>
   suspend fun pruneIfDue(config: MemoryConfig, nowMs: Long = System.currentTimeMillis()) {}
   suspend fun syncFromMarkdown(markdown: String, nowMs: Long = System.currentTimeMillis()) {}

@@ -84,7 +84,11 @@ object ShellHands {
     val giveUpAt = SystemClock.uptimeMillis() + FIND_MS
     while (true) {
       val windows = eyes.windows()
-      Spots.find(windows, wanted, at)?.let { found -> return pressNode(eyes, found, wanted) }
+      Spots.find(windows, wanted, at)?.let { found ->
+        if (!Spots.isRiskier(found, wanted.label)) return pressNode(eyes, found, wanted)
+        println("Not on the screen: ${wanted.label.ifEmpty { wanted.viewId }}. In its place is ${Spots.nameOf(found)}, which wasn't pressed.")
+        return false
+      }
       if (SystemClock.uptimeMillis() < giveUpAt - (SCROLLS - scrolls) * AFTER_SCROLL_MS) {
         Thread.sleep(LOOK_AGAIN_MS)
         continue

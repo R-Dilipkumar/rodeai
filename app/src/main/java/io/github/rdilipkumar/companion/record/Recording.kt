@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.connectors.custom.CustomTools
 import io.github.rdilipkumar.companion.connectors.people.People
+import io.github.rdilipkumar.companion.connectors.people.Pick
 import io.github.rdilipkumar.companion.connectors.people.Picks
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
 import java.io.File
@@ -84,6 +85,8 @@ class Recording(
   private var watch: ShellWatch? = null
   private var endNote: String? = null
   private var stoppedInShade = false
+  /** Who each word meant before this recording's call changed it, for when it's thrown away. */
+  private val meantBefore = mutableMapOf<String, Pick?>()
 
   private val lockWatcher = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = stop("The screen locked, so the recording stopped there.")
@@ -97,6 +100,7 @@ class Recording(
   suspend fun start(title: String): String? {
     if (watch != null) return "It's already recording."
     ShizukuShell.state(context).tellUser?.let { return it }
+    forgetWho()
     try {
       withContext(Dispatchers.IO) {
         folder.mkdirs()
@@ -106,12 +110,23 @@ class Recording(
       }
     } catch (e: IOException) {
       Log.e(TAG, "The recording can't be written", e)
+      folder.deleteRecursively()
       return "The phone couldn't store the recording: ${e.message}"
     } catch (e: ToolFailure) {
+      folder.deleteRecursively()
       return e.message
+    } catch (e: CancellationException) {
+      dropStart()
+      throw e
     }
     // The button means it's recording, so it only comes up once the phone's starting state is written down.
-    if (!help.showStop(title)) {
+    val shown = try {
+      help.showStop(title)
+    } catch (e: CancellationException) {
+      dropStart()
+      throw e
+    }
+    if (!shown) {
       folder.deleteRecursively()
       return "The Stop button couldn't be shown, so nothing is recorded."
     }
@@ -125,6 +140,12 @@ class Recording(
     // Not waited for: the model may still be reading, and the user is already doing the job.
     scope.launch { help.freeMemory() }
     return null
+  }
+
+  /** Cancelled before it began: left behind, it would look like a recording that was cut off. */
+  private fun dropStart() {
+    help.hideStop()
+    folder.deleteRecursively()
   }
 
   /** [fromNotice]: stopped in the notification shade, which then covers the last screen and whose press isn't part of the job. */
@@ -155,7 +176,11 @@ class Recording(
     scope.launch {
       val (draft, said) = try {
         review.draft.story?.let { tryScript(review.draft, it) } ?: (review.draft to call(review.draft))
-      } catch (e: ToolFailure) {
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        // A typed ' or & can't go into a script; uncaught, that would close the app.
+        Log.e(TAG, "Try it stopped", e)
         review.draft to (e.message ?: "It stopped.")
       }
       _state.value = review.copy(draft = draft, tried = said)
@@ -199,15 +224,19 @@ class Recording(
 
   /** Saved or thrown away: either way what was seen goes. */
   fun finish(saved: Boolean) {
-    val draft = (_state.value as? RecordingState.Review)?.draft
-    if (!saved) draft?.called?.let { picks.forget(it.word) }
+    if (saved) meantBefore.clear() else forgetWho()
     if (folder.exists() && !folder.deleteRecursively()) Log.e(TAG, "The recording in ${folder.path} couldn't be deleted")
     _state.value = RecordingState.Off
   }
 
+  private fun forgetWho() {
+    meantBefore.forEach { (word, before) -> picks.putBack(word, before) }
+    meantBefore.clear()
+  }
+
   /** The switches and settings the job changed go back to what they were, so a try shows whether the script changes them itself. */
   private suspend fun putBack(story: Story) {
-    story.changes.mapNotNull(Commands::undo).distinct().forEach { shell.sh(it) }
+    story.changes.mapNotNull(Commands::undo).distinct().forEach { shell.checked(it) }
   }
 
   private fun write(seen: Seen) {
@@ -235,6 +264,10 @@ class Recording(
     } catch (e: IOException) {
       Log.e(TAG, "The recording couldn't be read", e)
       show(Draft(title, null, emptyList(), emptyList(), problem = "The recording couldn't be read: ${e.message}"), note)
+    } catch (e: Exception) {
+      // The recording is still there at the next start, so an uncaught error here would close the app every time.
+      Log.e(TAG, "The recording couldn't be worked out", e)
+      show(Draft(title, null, emptyList(), emptyList(), problem = "The recording couldn't be worked out: ${e.message ?: e.javaClass.simpleName}"), note)
     }
   }
 
@@ -267,7 +300,10 @@ class Recording(
 
   private fun show(draft: Draft, note: String?) {
     // Already now, so Try it calls the one that was picked.
-    draft.called?.let { picks.remember(it.word, it.person, it.number) }
+    draft.called?.let { called ->
+      val before = picks.remember(called.word, called.person, called.number)
+      if (called.word !in meantBefore) meantBefore[called.word] = before
+    }
     _state.value = RecordingState.Review(draft, note)
   }
 

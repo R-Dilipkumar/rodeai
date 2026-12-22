@@ -30,7 +30,12 @@ class ShizukuPhoneShell(
     "Error: ${e.message}"
   }
 
-  override suspend fun hands(vararg arguments: String): String = sh(ShellHandsCommand.of(context, *arguments))
+  /** Its answer is in what it printed: a warning from Android beside it mustn't hide that a step wasn't done. */
+  override suspend fun hands(vararg arguments: String): String {
+    val result = ShizukuShell.quietly(context, ShellHandsCommand.of(context, *arguments))
+    if (result.exitCode != 0 && result.printed.isBlank()) return "Error: the app's helper in the shell stopped: ${result.output.trim().take(MAX_ERROR_CHARS)}"
+    return result.printed
+  }
 
   override suspend fun call(number: String): String = callNumber(number)
 
@@ -42,5 +47,9 @@ class ShizukuPhoneShell(
       countdowns.run("Pressing $label") == CountdownEnd.RAN_OUT
     }
     if (!goesAhead) throw ToolFailure("\"$label\" wasn't pressed: it needs your yes or the 3 seconds to run out.")
+  }
+
+  private companion object {
+    const val MAX_ERROR_CHARS = 200
   }
 }

@@ -58,7 +58,7 @@ class FilesConnector(
   override val title = "Files"
   override val description =
     "Lists, reads, writes and deletes files in the phone's shared storage, like Download and Documents. Needs All files " +
-      "access (Tools tab). Deleting a file or replacing its text asks you first, unless you switched asking off."
+      "access (Tools tab). Deleting a file or replacing its text always asks you first."
   override val onByDefault = true
 
   override val tools = listOf(
@@ -133,7 +133,7 @@ class FilesConnector(
   }
 
   private suspend fun write(arguments: ToolArguments): String {
-    val file = resolve(arguments.text("path"))
+    val file = withFiles { resolve(arguments.text("path")) }
     val text = arguments.text("text")
     val adding = when (val mode = arguments.textOrNull("mode")?.lowercase()?.trim() ?: "replace") {
       "replace" -> false

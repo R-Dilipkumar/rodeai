@@ -42,6 +42,14 @@ class TemplateChatTest {
   }
 
   @Test
+  fun aRequestWithoutAReplyIsJoinedToTheNextOne() {
+    val turns = listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, "hi 😊"), GemmaPrompt.Turn(GemmaPrompt.Role.USER, "are you there?"))
+    val messages = Json.parseToJsonElement(TemplateChat.messagesJson("Be brief.", turns, emptyList())).jsonArray
+    assertEquals(listOf("system", "user"), messages.map { it.jsonObject["role"]!!.jsonPrimitive.content })
+    assertEquals("hi 😊\n\nare you there?", messages[1].jsonObject["content"]!!.jsonPrimitive.content)
+  }
+
+  @Test
   fun readsTheParsedReply() {
     val reply = TemplateChat.parseReply("""{"content":"","reasoning":"","tool_calls":[{"name":"clock","arguments":"{\"action\":\"timer\",\"seconds\":300}"}]}""")
     assertEquals(ToolCall("clock", mapOf("action" to "timer", "seconds" to 300L)), reply.calls.single())

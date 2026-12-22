@@ -37,7 +37,7 @@ class AppsConnector(
   override val title = "Apps"
   override val description =
     "Finds apps, looks inside them to see what they accept from other apps, and opens apps, links, settings pages and " +
-      "what an app accepts. Needs no special permission. A web search sends what you search for to Google through your browser."
+      "what an app accepts. Needs no special permission. It never searches the web."
   override val onByDefault = true
 
   private val manifest = AppManifest(context)
@@ -169,7 +169,7 @@ class AppsConnector(
     val instead = app?.let { " To open ${it.label} itself, use do target=${it.packageName}; look_inside lists the actions it takes." } ?: ""
     opener.start(intent, "No app on this phone takes ${Doors.shortAction(chosen)}${address?.let { " $it" } ?: ""}${app?.let { " in ${it.label}" } ?: ""}.$instead", expectScreen = true)
     return "Sent ${Doors.shortAction(chosen)}${address?.let { " $it" } ?: ""} to $where." +
-      if (said?.trim()?.lowercase() == "call") " The dialer is open with the number; the user presses call." else ""
+      if (said?.trim()?.lowercase() == "call" || Doors.placesCall(said)) " The dialer is open with the number; the user presses call." else ""
   }
 
   private fun providerAuthorities(): Map<String, List<String>> = try {

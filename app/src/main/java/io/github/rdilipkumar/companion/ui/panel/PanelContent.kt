@@ -130,9 +130,10 @@ private fun ExpandedPanel(app: CompanionApp, panel: FloatingPanel) {
         } else {
           FilledIconButton(
             onClick = {
-              conversation.send(draft)
-              draft = ""
-              panel.setTyping(false)
+              if (conversation.send(draft)) {
+                draft = ""
+                panel.setTyping(false)
+              }
             },
             enabled = brain is BrainState.Ready && draft.isNotBlank(),
           ) {
@@ -192,7 +193,7 @@ private fun LatestExchange(lines: List<ChatLine>, brain: BrainState, reading: Fl
         color = if (use.result.startsWith("Error")) colors.error else colors.secondary,
       )
     }
-    reply?.let { MoodTags.strip(it.text).trim() }?.takeIf { it.isNotEmpty() }?.let {
+    reply?.let { (if (it.endedMs == 0L) MoodTags.stripWhileWriting(it.text) else MoodTags.strip(it.text)).trim() }?.takeIf { it.isNotEmpty() }?.let {
       Text(it, style = MaterialTheme.typography.bodyMedium)
     }
     reply?.note?.takeIf { it.startsWith("Error") || it.startsWith("Stopped") }?.let {
