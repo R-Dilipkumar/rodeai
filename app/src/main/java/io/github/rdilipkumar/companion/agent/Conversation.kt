@@ -146,12 +146,20 @@ class Conversation(
   private var memoryNotes = ""
   /** The chat before this line was dropped to fit the model's memory. It stays dropped: cutting anew each time would re-read the rest each time. */
   private var firstKeptLine = 0
+  /**
+   * What the model had read of the chat before the phone was locked: a locked phone's replies go without it, and reading
+   * it all again after unlocking takes a minute or two.
+   */
+  private val chatSetAside = File(cacheDir, "chat-before-lock.state")
+  /** The model [chatSetAside] belongs to, or null when nothing is set aside. */
+  private var setAsideFor: String? = null
   /** The loaded model isn't Gemma 4, so it's spoken to through its own chat template ([TemplateChat]). */
   @Volatile private var templateMode = false
   private var refreshJob: Job? = null
   private var crashedThisRun = false
 
   init {
+    chatSetAside.delete()
     _localModels.value = store.listModels()
     val interrupted = store.takeInterruptedLoad()
     if (interrupted != null && interrupted.stop.blocksAutoLoad) {
@@ -397,6 +405,7 @@ class Conversation(
     var outcome = LogOutcome.FAILED
     val answer = StringBuilder()
     try {
+      swapChat(locked)
       var tools = connectors.enabledTools()
       val maxSteps = settings.maxToolSteps.value
       var outsideTextSeen = OutsideTexts.inHistory(history, tools.map { it.spec })
@@ -584,6 +593,18 @@ class Conversation(
       logRequest(message, source, requestId, startMs, replyId, if (currentCoroutineContext()[Job]?.isCancelled == true) LogOutcome.STOPPED else outcome)
       replyJob = null
       _writing.value = false
+    }
+  }
+
+  private suspend fun swapChat(locked: Boolean) {
+    val model = store.selectedPath
+    if (locked && setAsideFor == null) {
+      engine.setAside(chatSetAside)
+      setAsideFor = model
+    } else if (!locked && setAsideFor != null) {
+      // Another model can't use it, though it may have the same shape.
+      if (setAsideFor == model) engine.bringBack(chatSetAside) else chatSetAside.delete()
+      setAsideFor = null
     }
   }
 

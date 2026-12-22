@@ -2,7 +2,7 @@
 
 What gets tried on a real phone, and why. Each line is a plain request typed into the chat, not a tool run by hand.
 
-**Phone:** POCO X7 Pro, Android 16, HyperOS 3. **Model:** an uncensored build of Gemma 4 E4B. Sections 1 to 4: v0.2.1 release, Shizuku stopped, 15 December 2026. Sections 5 and 6: test builds of the next version, Shizuku running, 15 and 16 December 2026.
+**Phone:** POCO X7 Pro, Android 16, HyperOS 3. **Model:** an uncensored build of Gemma 4 E4B. Sections 1 to 4: v0.2.1 release, Shizuku stopped, 15 December 2026. Sections 5 and 6: test builds of the next version, Shizuku running, 15 and 16 December 2026. Section 7: a debug build of v0.4.1 with NVIDIA Nemotron 3.5 Bolt E4B, Shizuku running, 23 December 2026.
 
 Marks: `[x]` works · `[!]` ran, but something was wrong · `[ ]` not run yet
 
@@ -73,7 +73,22 @@ Why: the phone should work without being touched. Recorded test clips stood in f
 - [!] Speed: 4 to 15 seconds from the end of the request to the first word, on a debug build. Not timed on the release build.
 - [ ] A real person's voice, across a room, and with music playing.
 
-## 7. Not run on purpose
+## 7. After the whole-app review (v0.4.1)
+
+Why: about 60 fixes went in, most of them in the ask-first check, memory, the locked phone and voice.
+
+- [x] "what's my battery level?", Do Not Disturb on and off, dark mode on and off. Read back from the phone.
+- [!] "turn it off again", right after turning on Do Not Disturb or dark mode. **It picked Wi-Fi both times.** It asked first, and answered no, it changed nothing and said so. Naming the thing ("turn off do not disturb") works.
+- [x] "remember that my test shelf number is 77", then asking for it. Deleted in Settings, it's gone from the note and from the search index.
+- [x] "delete the file ..." answered no: the file is still there, and the reply says it wasn't done.
+- [x] "what do you remember about me?" It answers when unlocked. Locked, it says "Sorry, I don't know about that."
+- [x] The first reply after unlocking took 109 seconds, because the whole chat was read again. Fixed: 14 seconds.
+- [x] Changing the voice while it listens: it listens again after 8 seconds. Four quick changes in a row and Stop while loading are fine too.
+- [x] "Hey Jarvis", then Do Not Disturb on and off by voice, with recorded clips.
+- [!] Speed by voice: about 25 seconds to the first word, with the phone at 42 °C and its processor slowed down. Not compared with v0.4.0.
+- [ ] The release build on the phone, recording a tool with a real finger, a real voice, and calling with Cancel.
+
+## 8. Not run on purpose
 
 - Alarms, unless the test one is deleted afterwards.
 - Sending a message, calling, paying, or deleting files.

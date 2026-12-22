@@ -148,7 +148,7 @@ Turn on Developer options in Settings and you can see and edit the exact instruc
 
 ## Try it
 
-1. **Install:** download `Rodeai-v0.4.0.apk` from [Releases](https://github.com/R-Dilipkumar/rodeai/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
+1. **Install:** download the newest APK from [Releases](https://github.com/R-Dilipkumar/rodeai/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
 2. **Get the model:** tap **Get the model** in the chat, then **Download** on Nemotron 3.5 Bolt E4B (about 6.2 GB, Wi-Fi recommended; Gemma 4 E4B, 4.6 GB, is there too). Or add your own `.gguf` file.
 3. **Ask it for something it can't do yet,** and watch the steps under the reply.
 
@@ -365,7 +365,7 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 
 ### Tested so far
 
-- **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, the time, finding and opening apps, timers in the Clock app, saying no to a tool, making a new tool end to end, recalling an earlier chat in a new one, the screens and themes, in the debug build. With Shizuku running (test build): Do Not Disturb, Wi-Fi (turning off asks first), closing Clock without asking, and hands-free screen-off commands (Spotify play/next/pause, silent, DND on/off, a question, refusing Chrome, freeing and reloading memory) using recorded test clips. The v0.2.1 release build: the model loads and a timer request works, with the ask-first question. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
+- **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, the time, finding and opening apps, timers in the Clock app, saying no to a tool, making a new tool end to end, recalling an earlier chat in a new one, the screens and themes, in the debug build. With Shizuku running (test build): Do Not Disturb, Wi-Fi (turning off asks first), closing Clock without asking, and hands-free screen-off commands (Spotify play/next/pause, silent, DND on/off, a question, refusing Chrome, freeing and reloading memory) using recorded test clips. The v0.2.1 release build: the model loads and a timer request works, with the ask-first question. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone. A debug build of v0.4.1 with Nemotron 3.5 Bolt: battery, Do Not Disturb, dark mode, saving, recalling and deleting a fact, refusing a file deletion, telling nothing about me while locked, and changing the voice while it listens.
 - **Emulator** (Android 16, Gemma 4 E2B and Shizuku): Record a tool without accessibility (timer, dark mode, screen timeout, location off, Wi-Fi off with `ApprovalBar` inside review for both `Don't` and `Allow`, hotspot page review, recording nothing, and call with the 3-second Cancel screen tested across Cancel/home/back/lock), plus shell scripts with loops, `if`, variables and arrays. Earlier checks verified ask-before-sending checks and step-by-step screen control.
 - **PC tool test** (an uncensored build of Gemma 4 E4B, 56 one-line requests): 89% right with 10 tools and 2,518 tokens of instructions (91% before the v0.2.1 prompt changes). Multi-step jobs on a made-up phone: 7 of 9. With the hands-free prompt changes (63 requests, 2,466 tokens): 58 of 63 (92%, temperature 0) and 10 of 10 jobs. Reports are in [`bench/results`](bench/results).
 - **Unit tests:** 335 in `app/src/test` (327 passing, 8 skipped).

@@ -105,6 +105,20 @@ class LlamaEngine(nativeLibDir: String) {
       keepUnderMemoryLimit()
     }
 
+  /** Keeps what the model has read so far in [file], to go back to with [bringBack]. */
+  suspend fun setAside(file: File) = withContext(dispatcher) {
+    checkLoaded()
+    save(file)
+  }
+
+  /** Puts back what [setAside] kept in [file], if it can still be used. The file goes either way: it holds the chat. */
+  suspend fun bringBack(file: File) = withContext(dispatcher) {
+    checkLoaded()
+    val startMs = System.currentTimeMillis()
+    if (restore(file)) Log.i(TAG, "The chat from before is back in ${System.currentTimeMillis() - startMs} ms")
+    file.delete()
+  }
+
   /** The saved copy only spares reading again next time, so a full disk mustn't fail the load. */
   private fun save(file: File) {
     try {
