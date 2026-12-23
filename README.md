@@ -141,7 +141,7 @@ The harness is the part that stays: the loop, the building blocks, the safety ch
 
 - **What fits:** any GGUF chat model with its own chat template (Qwen, Llama, Mistral, Phi, Gemma…). Add the file in **Models**, and the harness talks to it in its own format.
 - **What doesn't:** cloud models. There's no API key box. The model has to run on the phone, so the phone has to be strong enough for it.
-- **What I've really tested:** Gemma 4 E4B, the one the app offers to download. Qwen3 0.6B loaded and called tools on my phone, but models under about 2B pick tools poorly.
+- **What I've really tested:** Nemotron 3.5 Bolt E4B, the default download, and Gemma 4 E4B, which it was trained from. Qwen3 0.6B loaded and called tools on my phone, but models under about 2B pick tools poorly.
 - **Gemma 4 gets extra help:** some of the [tool-call fixes](#the-part-that-took-the-longest-tool-calls), the fast start and *Think before acting* are made for its format. Other models go without those.
 
 Turn on Developer options in Settings and you can see and edit the exact instructions the model gets, change what it reads about each built-in tool, and set the temperature and how many tool steps it may take per request. Reset to default puts it all back.
@@ -152,7 +152,7 @@ Turn on Developer options in Settings and you can see and edit the exact instruc
 2. **Get the model:** tap **Get the model** in the chat, then **Download** on Nemotron 3.5 Bolt E4B (about 6.2 GB, Wi-Fi recommended; Gemma 4 E4B, 4.6 GB, is there too). Or add your own `.gguf` file.
 3. **Ask it for something it can't do yet,** and watch the steps under the reply.
 
-**You'll need** an Android 12+ phone with an arm64 chip and about 8 GB of memory or more (the model uses about 6 GB while loaded).
+**You'll need** an Android 12+ phone with an arm64 chip and about 8 GB of memory or more (on my phone the default model held 3.6 to 3.9 GB while loaded).
 
 **Optional, for more power:**
 - **Screen control** (Settings): read the screen, tap and type in other apps, and a floating chat bubble. No Shizuku needed. ([How far it's tested](#what-it-can-control))
@@ -369,7 +369,7 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 - **Emulator** (Android 16, Gemma 4 E2B and Shizuku): Record a tool without accessibility (timer, dark mode, screen timeout, location off, Wi-Fi off with `ApprovalBar` inside review for both `Don't` and `Allow`, hotspot page review, recording nothing, and call with the 3-second Cancel screen tested across Cancel/home/back/lock), plus shell scripts with loops, `if`, variables and arrays. Earlier checks verified ask-before-sending checks and step-by-step screen control.
 - **PC tool test** (an uncensored build of Gemma 4 E4B, 56 one-line requests): 89% right with 10 tools and 2,518 tokens of instructions (91% before the v0.2.1 prompt changes). Multi-step jobs on a made-up phone: 7 of 9. With the hands-free prompt changes (63 requests, 2,466 tokens): 58 of 63 (92%, temperature 0) and 10 of 10 jobs. Reports are in [`bench/results`](bench/results).
 - **Unit tests:** 335 in `app/src/test` (327 passing, 8 skipped).
-- **Not tested yet:** Record a tool and in-app LLM script writing on a real phone; Turbo switch and Shizuku-missing replies on the phone; real-voice hands-free across a room and over music; alarms (they'd leave an alarm on my phone); Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
+- **Not tested yet:** Record a tool and in-app LLM script writing on a real phone, beyond one job (turning Wi-Fi on: recorded, tried, saved and used again in a debug build); Turbo switch and Shizuku-missing replies on the phone; real-voice hands-free across a room and over music; alarms (they'd leave an alarm on my phone); Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
 
 ### Privacy
 
